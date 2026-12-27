@@ -142,7 +142,7 @@ internal fun NotificationsPage(settings: SettingsStore, resumeTick: Int, onBack:
     }
     if (quietDialog) ChoiceDialog(
         tr("Quiet hours", "방해하지 않는 시간"), QUIET_OPTIONS.map { it to quietLabel(it) }, if (quiet.on) quiet else QUIET_OPTIONS.first(), { quietDialog = false },
-        note = tr("During this time, OpenPhoneUse notifications arrive without sound or vibration.", "이 시간에는 OpenPhoneUse 알림이 소리와 진동 없이 와요."),
+        note = tr("During this time, HOPE notifications arrive without sound or vibration.", "이 시간에는 HOPE 알림이 소리와 진동 없이 와요."),
     ) { v -> scope.launch { settings.setQuietHours(v) } }
 }
 

@@ -15,6 +15,7 @@ import android.widget.Toast
 import com.phoneuse.R
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.AuthMode
+import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.i18n.tr
 import com.phoneuse.service.ForegroundStart
 import com.phoneuse.service.PhoneUseAccessibilityService
@@ -92,6 +93,7 @@ class LiveService : Service() {
             access === PhoneUseAccessibilityService.instance && overlay === access.overlay && !overlay.isClosed
         check(available() && access.isConnectionLive())
         overlay.showLive(panel) { job?.cancel() }
+        panel.instructions.trySend(OwnerProfile.greetingOnOpen())
         try {
             val settings = AppGraph.settings
             val key = settings.providerKey(AuthMode.GEMINI).first()
@@ -142,7 +144,7 @@ class LiveService : Service() {
                                 launch { audio.playback() }
                                 while (isActive) {
                                     screen.frame { send(LiveProtocol.media(it, true)) }
-                                    delay(750)
+                                    delay(250)
                                 }
                             }
                             override fun play(pcm: ByteArray) = audio.enqueue(pcm)

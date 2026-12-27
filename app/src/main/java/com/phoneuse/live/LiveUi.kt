@@ -185,7 +185,7 @@ internal fun LiveDialog(close: () -> Unit) {
                     Modifier.fillMaxWidth(),
                     singleLine = true,
                     enabled = !starting,
-                    label = { Text("Gemini API key") },
+                    label = { Text("HOPE Gemini API key") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
