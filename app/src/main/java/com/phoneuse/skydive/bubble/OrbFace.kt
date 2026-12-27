@@ -2,6 +2,7 @@ package com.phoneuse.skydive.bubble
 
 import android.graphics.RuntimeShader
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -105,11 +106,7 @@ internal fun OrbFace(
     val animScaleY by animateFloatAsState(deformation.scaleY * voiceSwell, LiquidSpring.bouncy(), label = "orbSy")
     val animTilt by animateFloatAsState(deformation.tiltDeg, LiquidSpring.press(), label = "orbTilt")
 
-    val orbShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        remember { runCatching { RuntimeShader(LiquidGlassShaders.LIQUID_ORB_AGSL) }.getOrNull() }
-    } else {
-        null
-    }
+    val useApi33Orb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     val rimBrush = remember(c.dark) {
         Brush.linearGradient(
@@ -131,30 +128,17 @@ internal fun OrbFace(
             .size(size)
             .floating(CircleShape, strong = true)
             .clip(CircleShape)
-            .then(
-                if (orbShader == null) {
-                    Modifier.background(
-                        Brush.radialGradient(
-                            if (c.dark) listOf(Color(0xD82A3042), Color(0xC8141822))
-                            else listOf(Color(0xEEFFFFFF), Color(0xD2E6EEFC)),
-                        ),
-                    )
-                } else {
-                    Modifier
-                },
+            .background(
+                Brush.radialGradient(
+                    if (c.dark) listOf(Color(0xD82A3042), Color(0xC8141822))
+                    else listOf(Color(0xEEFFFFFF), Color(0xD2E6EEFC)),
+                ),
             )
             .border(1.25.dp, rimBrush, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        if (orbShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Canvas(Modifier.fillMaxSize()) {
-                orbShader.setFloatUniform("resolution", this.size.width.coerceAtLeast(1f), this.size.height.coerceAtLeast(1f))
-                orbShader.setFloatUniform("time", (time % 600_000L) / 1000f)
-                orbShader.setFloatUniform("voiceLevel", loud)
-                orbShader.setFloatUniform("activeMode", activeMode)
-                orbShader.setFloatUniform("isDark", if (c.dark) 1f else 0f)
-                drawCircle(brush = ShaderBrush(orbShader))
-            }
+        if (useApi33Orb && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Api33LiquidOrbCanvas(time, loud, activeMode, c.dark)
         }
         Canvas(Modifier.fillMaxSize()) {
             if (state.voice) {
@@ -181,3 +165,17 @@ internal fun OrbFace(
 
 private const val BLINK_EVERY_MS = 6_500L
 private const val BLINK_MS = 190f
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun Api33LiquidOrbCanvas(time: Long, loud: Float, activeMode: Float, dark: Boolean) {
+    val shader = remember { runCatching { RuntimeShader(LiquidGlassShaders.LIQUID_ORB_AGSL) }.getOrNull() } ?: return
+    Canvas(Modifier.fillMaxSize()) {
+        shader.setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+        shader.setFloatUniform("time", (time % 600_000L) / 1000f)
+        shader.setFloatUniform("voiceLevel", loud)
+        shader.setFloatUniform("activeMode", activeMode)
+        shader.setFloatUniform("isDark", if (dark) 1f else 0f)
+        drawCircle(brush = ShaderBrush(shader))
+    }
+}

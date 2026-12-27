@@ -2,6 +2,7 @@ package com.phoneuse.ui.glass
 
 import android.graphics.RuntimeShader
 import android.os.Build
+import androidx.annotation.RequiresApi
 import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -169,29 +170,8 @@ fun Modifier.liquidGlass(
 fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
     val c = pu
     val dark = c.dark
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        var timeSec by remember { mutableFloatStateOf(0f) }
-        LaunchedEffect(Unit) {
-            val startMs = withFrameMillis { it }
-            while (true) {
-                withFrameMillis { now ->
-                    val next = ((now - startMs) / 1000f)
-                    if (next - timeSec >= 0.05f) timeSec = next
-                }
-            }
-        }
-        val shader = remember {
-            runCatching { RuntimeShader(LiquidGlassShaders.AMBIENT_MESH_AGSL) }.getOrNull()
-        }
-        if (shader != null) {
-            Canvas(modifier.fillMaxSize()) {
-                shader.setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
-                shader.setFloatUniform("time", timeSec)
-                shader.setFloatUniform("isDark", if (dark) 1f else 0f)
-                drawRect(brush = ShaderBrush(shader))
-            }
-            return
-        }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && Api33AmbientBackdrop(dark, modifier)) {
+        return
     }
     Box(
         modifier
@@ -216,6 +196,31 @@ fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
  * Strictly gated by WindowManager.isCrossWindowBlurEnabled on API 31+ so HyperOS/MIUI
  * degrades cleanly without visual glitches.
  */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun Api33AmbientBackdrop(dark: Boolean, modifier: Modifier): Boolean {
+    var timeSec by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val startMs = withFrameMillis { it }
+        while (true) {
+            withFrameMillis { now ->
+                val next = ((now - startMs) / 1000f)
+                if (next - timeSec >= 0.05f) timeSec = next
+            }
+        }
+    }
+    val shader = remember {
+        runCatching { RuntimeShader(LiquidGlassShaders.AMBIENT_MESH_AGSL) }.getOrNull()
+    } ?: return false
+    Canvas(modifier.fillMaxSize()) {
+        shader.setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+        shader.setFloatUniform("time", timeSec)
+        shader.setFloatUniform("isDark", if (dark) 1f else 0f)
+        drawRect(brush = ShaderBrush(shader))
+    }
+    return true
+}
+
 object WindowGlassHelper {
     fun applyCrossWindowBlur(
         wm: WindowManager,
@@ -223,14 +228,19 @@ object WindowGlassHelper {
         blurRadiusPx: Int = 34,
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val enabled = runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
-            if (enabled) {
-                params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                params.blurBehindRadius = blurRadiusPx
-            } else {
-                params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-                params.blurBehindRadius = 0
-            }
+            applyApi31Blur(wm, params, blurRadiusPx)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun applyApi31Blur(wm: WindowManager, params: WindowManager.LayoutParams, blurRadiusPx: Int) {
+        val enabled = runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
+        if (enabled) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            params.blurBehindRadius = blurRadiusPx
+        } else {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            params.blurBehindRadius = 0
         }
     }
 }

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.RuntimeShader
 import android.os.Build
+import androidx.annotation.RequiresApi
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -323,9 +324,6 @@ private fun LiveLiquidOrbMini(level: Float, speaking: Boolean, asking: Boolean) 
     LaunchedEffect(Unit) {
         while (true) withFrameMillis { time = it }
     }
-    val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        remember { runCatching { RuntimeShader(LiquidGlassShaders.LIQUID_ORB_AGSL) }.getOrNull() }
-    } else null
     val mode = when {
         asking -> 3f
         speaking -> 2f
@@ -335,30 +333,32 @@ private fun LiveLiquidOrbMini(level: Float, speaking: Boolean, asking: Boolean) 
         Modifier
             .size(38.dp)
             .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    if (speaking) listOf(Color(0xFF6BA5FF), Color(0xFF2855C8))
+                    else listOf(Color(0xFF4BE8D8), Color(0xFF1D7A8A)),
+                ),
+            )
             .border(1.dp, Color.White.copy(alpha = if (c.dark) 0.4f else 0.85f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Canvas(Modifier.fillMaxSize()) {
-                shader.setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
-                shader.setFloatUniform("time", (time % 600_000L) / 1000f)
-                shader.setFloatUniform("voiceLevel", level)
-                shader.setFloatUniform("activeMode", mode)
-                shader.setFloatUniform("isDark", if (c.dark) 1f else 0f)
-                drawCircle(brush = ShaderBrush(shader))
-            }
-        } else {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            if (speaking) listOf(Color(0xFF6BA5FF), Color(0xFF2855C8))
-                            else listOf(Color(0xFF4BE8D8), Color(0xFF1D7A8A)),
-                        ),
-                    ),
-            )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Api33MiniOrbCanvas(time, level, mode, c.dark)
         }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun Api33MiniOrbCanvas(time: Long, level: Float, mode: Float, dark: Boolean) {
+    val shader = remember { runCatching { RuntimeShader(LiquidGlassShaders.LIQUID_ORB_AGSL) }.getOrNull() } ?: return
+    Canvas(Modifier.fillMaxSize()) {
+        shader.setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+        shader.setFloatUniform("time", (time % 600_000L) / 1000f)
+        shader.setFloatUniform("voiceLevel", level)
+        shader.setFloatUniform("activeMode", mode)
+        shader.setFloatUniform("isDark", if (dark) 1f else 0f)
+        drawCircle(brush = ShaderBrush(shader))
     }
 }
 

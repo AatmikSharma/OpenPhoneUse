@@ -203,8 +203,10 @@ object LiquidGlassShaders {
 
     fun createBackdropBlurEffect(radiusPx: Float): ComposeRenderEffect? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || radiusPx <= 0.5f) return null
-        return runCatching {
-            RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
-        }.getOrNull()
+        return runCatching { createApi31Blur(radiusPx) }.getOrNull()
     }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun createApi31Blur(radiusPx: Float): ComposeRenderEffect =
+        RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
 }
