@@ -263,7 +263,7 @@ internal class LiveScreen(
     // Confirm-steps mode stays strictly visionOnly = true (100% compatible with LiveScreenTest).
     private val executor = ToolExecutor(
         device = guarded,
-        user = gate,
+        gate = gate,
         trustUserAuthorized = false,
         phone = phone,
         appContext = appContext,
@@ -441,7 +441,7 @@ internal class LiveScreen(
             if (shareable(nextSnap)) last = nextSnap
             val uiHint = if (shareable(nextSnap)) "\n" + compactUiSummary(nextSnap) else ""
             return when (result.fact) {
-                is ActionFact.Dispatched, is ActionFact.Checked, is ActionFact.AppVisible ->
+                is ActionFact.Dispatched, is ActionFact.Checked, is ActionFact.Batch, ActionFact.AppVisible ->
                     "Done.${uiHint}"
                 else -> "Blocked or unverified: ${result.output.take(180)}"
             }
@@ -527,11 +527,10 @@ internal class LiveScreen(
 
     private fun compactUiSummary(snap: ScreenSnapshot): String {
         val compressed = TreeCompressor.compress(snap, maxElements = 70)
-            .shownIn(CoordinateSpace.normalized(snap.displayWidth, snap.displayHeight))
-        return compressed.shownText.take(2400)
+        return compressed.shownIn(CoordinateSpace.normalized(compressed)).shownText.take(2400)
     }
 
     private companion object {
-        val LIVE_FAST_LIMITS = ImageLimits(maxLongSide = 768)
+        val LIVE_FAST_LIMITS = ImageLimits(maxEdge = 768)
     }
 }
