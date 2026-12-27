@@ -39,7 +39,20 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -54,7 +67,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.movableContentOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -116,6 +128,8 @@ import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuTab
 import com.phoneuse.ui.theme.TabBar
 import com.phoneuse.ui.theme.isDark
+import com.phoneuse.ui.glass.LiquidGlassBackdrop
+import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.usage.UsageScreen
 import kotlinx.coroutines.CancellationException
@@ -547,7 +561,10 @@ private fun AppRoot(
     // The chat draws under the status bar itself.
     val sideInsets = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        LiquidGlassBackdrop(Modifier.fillMaxSize())
+        val tabletLandscape = maxWidth >= 840.dp && maxWidth > maxHeight
+        val tabletContentWidth = if (tabletLandscape) 820.dp else 680.dp
         val fold = FoldLayoutPolicy.decide(
             widthDp = maxWidth.value.toInt(),
             multiWindow = multiWindow,
@@ -652,7 +669,7 @@ private fun AppRoot(
                             screen = Screen.CHAT
                         },
                         resumeTick = resumeTick,
-                        modifier = Modifier.widthIn(max = 640.dp),
+                        modifier = Modifier.widthIn(max = tabletContentWidth),
                     )
                 }
                 Screen.CONNECTORS -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
@@ -660,11 +677,11 @@ private fun AppRoot(
                         connectors = AppGraph.connectors,
                         resumeTick = resumeTick,
                         onBack = { screen = Screen.SETTINGS },
-                        modifier = Modifier.widthIn(max = 640.dp),
+                        modifier = Modifier.widthIn(max = tabletContentWidth),
                     )
                 }
                 Screen.SETTINGS -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
-                    settingsPane(Modifier.widthIn(max = 640.dp))
+                    settingsPane(Modifier.widthIn(max = tabletContentWidth))
                 }
                 // Memory is a place of its own (its tab), never a pane beside settings.
                 Screen.MEMORY -> run {
@@ -677,7 +694,7 @@ private fun AppRoot(
                             onAutoRemember = { v -> scope.launch { settings.setAutoRemember(v) } },
                             // Opened from its tab it has nowhere to go back to.
                             onBack = if (tabs && memoryFrom == Screen.MEMORY) null else ({ screen = memoryFrom }),
-                            modifier = Modifier.widthIn(max = 640.dp),
+                            modifier = Modifier.widthIn(max = tabletContentWidth),
                         )
                     }
                 }
@@ -686,7 +703,7 @@ private fun AppRoot(
                         settings = settings,
                         usage = AppGraph.usage,
                         onBack = { screen = Screen.SETTINGS },
-                        modifier = Modifier.widthIn(max = 640.dp),
+                        modifier = Modifier.widthIn(max = tabletContentWidth),
                     )
                 }
                 Screen.CHAT -> {
@@ -694,7 +711,7 @@ private fun AppRoot(
                         // Unfolded, tablets and tabletop: the single chat, centered, with the tab bar.
                         fold == FoldMode.TWO_PANE -> Row(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(sideInsets), contentAlignment = Alignment.TopCenter) {
-                                chatPane(false, Modifier.widthIn(max = 560.dp), ChatPaneLayout.NORMAL, current to draftState)
+                                chatPane(false, Modifier.widthIn(max = if (tabletLandscape) 780.dp else 660.dp), ChatPaneLayout.NORMAL, current to draftState)
                             }
                         }
                         else -> {
@@ -720,24 +737,83 @@ private fun AppRoot(
         val barShown = tabs && onTab
         // The bar stays where it is and the keyboard covers it, so the page above has that much less to avoid.
         val covered = if (barShown) barHeight else 0.dp
+        val navTabs = listOf(
+            PuTab(Screen.CHAT, tr("Chat", "채팅"), PuIcons.Chat, PuIcons.ChatFilled, badge = screen != Screen.CHAT && asking != null),
+            PuTab(Screen.ROUTINES, tr("Routines", "루틴"), PuIcons.Clock, PuIcons.ClockFilled),
+            PuTab(Screen.MEMORY, tr("Memory", "기억"), com.phoneuse.ui.memory.MemoryIcons.Outline, com.phoneuse.ui.memory.MemoryIcons.Filled),
+            PuTab(Screen.SETTINGS, tr("Settings", "설정"), PuIcons.Gear, PuIcons.Gear),
+        )
         @Composable
-        fun place() = Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(PaddingValues(bottom = covered))) { page() }
-            if (barShown) {
-                TabBar(
-                    listOf(
-                        PuTab(Screen.CHAT, tr("Chat", "채팅"), PuIcons.Chat, PuIcons.ChatFilled, badge = screen != Screen.CHAT && asking != null),
-                        PuTab(Screen.ROUTINES, tr("Routines", "루틴"), PuIcons.Clock, PuIcons.ClockFilled),
-                        PuTab(Screen.MEMORY, tr("Memory", "기억"), com.phoneuse.ui.memory.MemoryIcons.Outline, com.phoneuse.ui.memory.MemoryIcons.Filled),
-                        PuTab(Screen.SETTINGS, tr("Settings", "설정"), PuIcons.Gear, PuIcons.Gear),
-                    ),
-                    selected = screen,
-                    onSelect = { if (it == Screen.MEMORY) openMemory(Screen.MEMORY) else screen = it },
-                    Modifier
-                        .onSizeChanged { barHeight = with(density) { it.height.toDp() } }
-                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
-                        .padding(bottom = 4.dp),
-                )
+        fun place() {
+            if (tabletLandscape && barShown) {
+                Row(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier
+                            .windowInsetsPadding(topInsets)
+                            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                            .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp)
+                            .width(96.dp)
+                            .fillMaxHeight()
+                            .liquidGlass(shape = RoundedCornerShape(32.dp), cornerRadius = 32.dp, elevated = true, refract = true)
+                            .padding(vertical = 18.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            "HOPE",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.4.sp,
+                            color = c.text,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        for (tab in navTabs) {
+                            val on = tab.value == screen
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(if (on) c.primary else Color.Transparent)
+                                    .clickable(role = Role.Tab) {
+                                        if (tab.value == Screen.MEMORY) openMemory(Screen.MEMORY) else screen = tab.value
+                                    }
+                                    .padding(vertical = 12.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    if (on) tab.filled else tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = if (on) c.onPrimary else c.text,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(
+                                    tab.label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (on) c.onPrimary else c.textSub,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    Box(Modifier.weight(1f).fillMaxHeight()) { page() }
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(PaddingValues(bottom = covered))) { page() }
+                    if (barShown) {
+                        TabBar(
+                            navTabs,
+                            selected = screen,
+                            onSelect = { if (it == Screen.MEMORY) openMemory(Screen.MEMORY) else screen = it },
+                            Modifier
+                                .onSizeChanged { barHeight = with(density) { it.height.toDp() } }
+                                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                                .padding(bottom = 4.dp),
+                        )
+                    }
+                }
             }
         }
         if (tabs) withDrawer { place() } else place()

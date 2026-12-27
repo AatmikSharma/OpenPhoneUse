@@ -72,6 +72,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.phoneuse.i18n.tr
+import com.phoneuse.ui.glass.LiquidSpring
+import com.phoneuse.ui.glass.liquidGlass
+import com.phoneuse.ui.glass.liquidPress
 
 /**
  * The soft lift of things that float over the page: round top buttons, the composer, the tab bar, sheets over other
@@ -125,13 +128,13 @@ fun IconBtn(
 /** A floating round button: the corners of every screen (back, menu, add). */
 @Composable
 fun RoundBtn(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, iconSize: Dp = 21.dp) {
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier
-            .floating(CircleShape)
+            .liquidPress(source)
             .size(48.dp)
-            .clip(CircleShape)
-            .background(pu.surface)
-            .clickable(role = Role.Button, onClick = onClick)
+            .liquidGlass(shape = CircleShape, cornerRadius = 24.dp, elevated = true)
+            .clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -186,7 +189,7 @@ val GroupShape = RoundedCornerShape(24.dp)
  */
 @Composable
 fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().clip(GroupShape).background(pu.surface).border(1.dp, pu.line, GroupShape), content = content)
+    Column(modifier.fillMaxWidth().liquidGlass(shape = GroupShape, cornerRadius = 24.dp, elevated = false), content = content)
 }
 
 /** The hairline between two rows of a [Panel], starting where the text does. */
@@ -358,11 +361,9 @@ fun PuButton(
     val fill = if (enabled || loading) bg else pu.segmentBg
     val ink = if (enabled || loading) fg else pu.textSub
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(stiffness = 700f), label = "press")
     Box(
         modifier
-            .scale(scale)
+            .liquidPress(source, enabled = enabled && !loading)
             .heightIn(min = maxOf(height, 48.dp))
             .clip(shape)
             .background(fill)
@@ -402,12 +403,9 @@ fun <T> TabBar(tabs: List<PuTab<T>>, selected: T, onSelect: (T) -> Unit, modifie
     Box(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
         Row(
             Modifier
-                .widthIn(max = 420.dp)
+                .widthIn(max = 440.dp)
                 .fillMaxWidth()
-                .shadow(14.dp, CircleShape, ambientColor = Color(0x221D1834), spotColor = Color(0x221D1834))
-                .clip(CircleShape)
-                .background(pu.surface)
-                .border(1.dp, pu.lineSoft, CircleShape)
+                .liquidGlass(shape = CircleShape, cornerRadius = 30.dp, elevated = true, refract = true)
                 .selectableGroup()
                 .padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -460,9 +458,8 @@ fun PuDialog(
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier
-                .widthIn(max = 420.dp)
-                .clip(RoundedCornerShape(30.dp))
-                .background(pu.surface)
+                .widthIn(max = 460.dp)
+                .liquidGlass(shape = RoundedCornerShape(30.dp), cornerRadius = 30.dp, elevated = true, refract = true)
                 .padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 20.dp),
         ) {
             Text(title, Modifier.semantics { heading() }.padding(horizontal = 2.dp), fontSize = 20.sp, lineHeight = 27.sp, letterSpacing = (-0.3).sp, fontWeight = FontWeight.Bold, color = pu.text)

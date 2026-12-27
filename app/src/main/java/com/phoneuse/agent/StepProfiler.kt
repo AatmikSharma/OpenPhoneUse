@@ -139,13 +139,13 @@ object StepProfiler {
 
     fun reportText(): String = synchronized(lock) {
         val sb = StringBuilder()
-        sb.appendLine("=== OpenPhoneUse Step Latency Profiler ===")
+        sb.appendLine("=== HOPE Step Latency Profiler ===")
         val curStats = computeStats(current)
         val baseStats = computeStats(baseline)
 
         if (curStats == null && baseStats == null) {
             sb.appendLine("No steps recorded yet.")
-            sb.appendLine("Run 3-5 phone-control tasks, then come back here.")
+            sb.appendLine("Run 3-5 device-control tasks, then come back here.")
             return sb.toString().trimEnd()
         }
 
@@ -256,27 +256,30 @@ object StepProfiler {
     }
 
     private fun clean(raw: String): String =
-        raw.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
+        raw.replace('	', ' ').replace('
+', ' ').replace('
+', ' ').trim()
 
     private fun save(file: File, items: List<Entry>) {
         runCatching {
             file.bufferedWriter().use { out ->
                 for (e in items) {
-                    out.append(e.timestampMs.toString()).append('\t')
-                    out.append(e.step.toString()).append('\t')
-                    out.append(e.modelMs.toString()).append('\t')
-                    out.append(e.firstByteMs?.toString() ?: "").append('\t')
-                    out.append(e.firstOutputMs?.toString() ?: "").append('\t')
-                    out.append(e.inputTokens?.toString() ?: "").append('\t')
-                    out.append(e.inputChars.toString()).append('\t')
-                    out.append(e.toolMs.toString()).append('\t')
-                    out.append(e.settleMs.toString()).append('\t')
-                    out.append(e.readMs.toString()).append('\t')
-                    out.append(e.shotMs.toString()).append('\t')
-                    out.append(e.screenChars.toString()).append('\t')
-                    out.append(e.restarts.toString()).append('\t')
-                    out.append(e.settle ?: "").append('\t')
-                    out.append(e.tools).append('\n')
+                    out.append(e.timestampMs.toString()).append('	')
+                    out.append(e.step.toString()).append('	')
+                    out.append(e.modelMs.toString()).append('	')
+                    out.append(e.firstByteMs?.toString() ?: "").append('	')
+                    out.append(e.firstOutputMs?.toString() ?: "").append('	')
+                    out.append(e.inputTokens?.toString() ?: "").append('	')
+                    out.append(e.inputChars.toString()).append('	')
+                    out.append(e.toolMs.toString()).append('	')
+                    out.append(e.settleMs.toString()).append('	')
+                    out.append(e.readMs.toString()).append('	')
+                    out.append(e.shotMs.toString()).append('	')
+                    out.append(e.screenChars.toString()).append('	')
+                    out.append(e.restarts.toString()).append('	')
+                    out.append(e.settle ?: "").append('	')
+                    out.append(e.tools).append('
+')
                 }
             }
         }
@@ -287,7 +290,7 @@ object StepProfiler {
         val out = ArrayList<Entry>()
         runCatching {
             file.forEachLine { line ->
-                val parts = line.split('\t')
+                val parts = line.split('	')
                 if (parts.size >= 15) {
                     val ts = parts[0].toLongOrNull() ?: return@forEachLine
                     val step = parts[1].toIntOrNull() ?: return@forEachLine

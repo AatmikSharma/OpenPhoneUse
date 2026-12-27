@@ -46,6 +46,8 @@ import com.phoneuse.overlay.AgentUiState
 import com.phoneuse.overlay.CardSink
 import com.phoneuse.overlay.DockCard
 import com.phoneuse.skydive.overlay.OverlayComposeView
+import com.phoneuse.ui.glass.OrbDeformation
+import com.phoneuse.ui.glass.WindowGlassHelper
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -103,6 +105,7 @@ internal class SkydiveBubble(
     private var visible = true
     private var draft by mutableStateOf(TextFieldValue())
     private var dock by mutableStateOf(OrbDock(y = screen().height() / 3))
+    private var deformation by mutableStateOf(OrbDeformation.REST)
 
     /** Bumped to take the keyboard away from the field. */
     private var focusClears by mutableIntStateOf(0)
@@ -124,7 +127,7 @@ internal class SkydiveBubble(
     private val orb = OverlayComposeView(service) { Box(Modifier.padding(ROOM)) { Orb(ORB) } }
     private val card = OverlayComposeView(service, onTouchOutside = ::collapse) { Card() }
     private val orbParams = params("Skydive")
-    private val cardParams = params("Skydive card")
+    private val cardParams = params("HOPE card").apply { WindowGlassHelper.applyCrossWindowBlur(manager, this, blurRadiusPx = 32) }
 
     private fun params(name: String) = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -295,11 +298,12 @@ internal class SkydiveBubble(
         OrbFace(
             current, asking = cards.card != null, level, size,
             Modifier.pointerInteropFilter { touch.onTouch(it) }.semantics {
-                contentDescription = tr("Skydive. Tap to open, hold to talk", "Skydive. 누르면 열리고 길게 누르면 말할 수 있어요")
+                contentDescription = tr("HOPE. Tap to open, hold to talk", "HOPE. 누르면 열리고 길게 누르면 말할 수 있어요")
                 role = Role.Button
                 onClick { toggle(); true }
                 onLongClick { actions.toggleVoice(); true }
             },
+            deformation = deformation,
         )
     }
 
@@ -380,7 +384,7 @@ internal class SkydiveBubble(
         place()
         settling = scope?.launch {
             withContext(AndroidUiDispatcher.Main) {
-                animate(dock.x.toFloat(), 0f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f)) { x, _ ->
+                animate(dock.x.toFloat(), 0f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f)) { x, _ ->
                     dock = dock.copy(x = x.roundToInt().coerceAtLeast(0))
                     place()
                 }
@@ -411,6 +415,7 @@ internal class SkydiveBubble(
                     downY = e.rawY
                     dragging = false
                     held = false
+                    deformation = OrbDeformation.fromVelocity(0f, 0f, pressed = true)
                     orb.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -420,13 +425,17 @@ internal class SkydiveBubble(
                         hidePeek()
                     }
                     if (dragging) {
+                        val vx = e.rawX - lastX
+                        val vy = e.rawY - lastY
+                        deformation = OrbDeformation.fromVelocity(vx, vy, pressed = true)
                         val s = screen()
-                        dock = dock.dragged((e.rawX - lastX).roundToInt(), (e.rawY - lastY).roundToInt(), orbSize, orbSize, s.width(), s.height())
+                        dock = dock.dragged(vx.roundToInt(), vy.roundToInt(), orbSize, orbSize, s.width(), s.height())
                         place()
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     orb.removeCallbacks(hold)
+                    deformation = OrbDeformation.REST
                     if (dragging) settle() else if (!held && e.actionMasked == MotionEvent.ACTION_UP) toggle()
                 }
             }

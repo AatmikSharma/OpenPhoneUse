@@ -237,7 +237,7 @@ class AccessibilityDeviceController(
         val size = limits.fit(bitmap.width, bitmap.height)
         val scaled = Bitmap.createScaledBitmap(bitmap, size.width, size.height, true)
         val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)
+        scaled.compress(Bitmap.CompressFormat.JPEG, 62, out)
         if (scaled !== bitmap) scaled.recycle()
         bitmap.recycle()
         return Screenshot(out.toByteArray(), size)
@@ -538,9 +538,18 @@ class AccessibilityDeviceController(
         if (!refreshTarget() || !liveCovers(b.centerX, b.centerY)) return false
         focusBeforeTap = s.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (!tap(b.centerX, b.centerY)) return false
-        delay(200)
-        // The editor can open in a dialog or a new activity, so its window may differ from the original field's.
-        val focused = s.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        // Event-driven focus wait: exits immediately once FOCUS_INPUT shifts instead of sleeping a fixed 200ms.
+        var focused: AccessibilityNodeInfo? = null
+        val focusDeadline = SystemClock.uptimeMillis() + 200L
+        while (SystemClock.uptimeMillis() < focusDeadline) {
+            val cand = s.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (cand != null && cand.isFocused && (cand == live || cand != focusBeforeTap)) {
+                focused = cand
+                break
+            }
+            delay(20)
+        }
+        focused = focused ?: s.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         if (!focused.refresh() || !typable(focused) || !focused.isFocused ||
             focused != live && focused == focusBeforeTap ||
             pkg == AccessibilityTreeReader.OWN_PACKAGE || !unchanged(focused, expanding = true)) return false
@@ -772,7 +781,8 @@ class AccessibilityDeviceController(
             // A window that stays empty may be a game or camera view: wait for it only briefly.
             if (snap.packageName != null && waited >= BLANK_WAIT_MS) return "+blank"
             polls++
-            delay(APP_WINDOW_POLL_MS)
+            val rev = s.idleWaiter.revision
+            s.idleWaiter.awaitChange(rev, APP_WINDOW_POLL_MS)
             // The next poll must read the screen anew.
             minStart = SystemClock.uptimeMillis()
         }
@@ -810,9 +820,9 @@ class AccessibilityDeviceController(
     private companion object {
         /** How far up from the named element a clickable parent is looked for (a label inside a list row). */
         const val CLICK_PARENT_DEPTH = 3
-        const val TAP_MS = 50L
-        const val APP_WINDOW_WAIT_MS = 2000L
-        const val APP_WINDOW_POLL_MS = 100L
+        const val TAP_MS = 32L
+        const val APP_WINDOW_WAIT_MS = 1600L
+        const val APP_WINDOW_POLL_MS = 55L
 
         /** How long a window with nothing in it is waited for (a page not laid out yet). */
         const val BLANK_WAIT_MS = 1000L
@@ -825,24 +835,23 @@ class AccessibilityDeviceController(
         const val EDGE_BOTTOM_DP = 56
         val DIRECTIONS = setOf("up", "down", "left", "right")
         val SETTINGS_ACTION = Regex("""^android\.settings\.[A-Z_]+$""")
-        val SETTLE = SettlePolicy()
+        // Tuned for fast, reliable event-driven settles on Xiaomi Pad 6 (Snapdragon 870 / 144Hz).
+        val SETTLE = SettlePolicy(firstEventMs = 340, quietMs = 90, capMs = 900, stableGapMs = 75, animatedCapMs = 450)
 
         /**
-         * Opening an app: a cold start can sit on a quiet splash screen, so a stable screen counts only after
-         * [SettlePolicy.firstEventMs]; before that only quiet ends the wait.
+         * Opening an app: waits long enough for cold-start handoff without burning 3 seconds on fast launches.
          */
-        val APP_SETTLE = SettlePolicy(firstEventMs = 1500, quietMs = 300, capMs = 3000, animatedCapMs = 2000, sampleFromMs = 1500)
+        val APP_SETTLE = SettlePolicy(firstEventMs = 950, quietMs = 180, capMs = 2000, stableGapMs = 90, animatedCapMs = 1200, sampleFromMs = 650)
 
-        /** Opening a link or intent: like an app, but a link that changes nothing gives up after 800 ms. */
-        val LINK_SETTLE = SettlePolicy(firstEventMs = 800, quietMs = 300, capMs = 3000, animatedCapMs = 1500, sampleFromMs = 800)
+        /** Opening a link or intent: responsive handoff with fast no-change bailout. */
+        val LINK_SETTLE = SettlePolicy(firstEventMs = 550, quietMs = 180, capMs = 1800, stableGapMs = 90, animatedCapMs = 1000, sampleFromMs = 450)
 
         /**
-         * Quick settles for speculative steps (see [Speculation]): they end at the first quiet point or a short
-         * cap, and the agent loop watches the screen for the rest of the full settle while the model thinks.
+         * Quick settles for speculative steps: return on first crisp quiet/stable point while the loop keeps watching.
          */
-        val QUICK_SETTLE = SettlePolicy(firstEventMs = 250, quietMs = 150, capMs = 600, animatedCapMs = 400)
-        val QUICK_APP_SETTLE = SettlePolicy(firstEventMs = 600, quietMs = 300, capMs = 1200, animatedCapMs = 900, sampleFromMs = 600)
-        val QUICK_LINK_SETTLE = SettlePolicy(firstEventMs = 400, quietMs = 300, capMs = 1200, animatedCapMs = 800, sampleFromMs = 400)
+        val QUICK_SETTLE = SettlePolicy(firstEventMs = 180, quietMs = 85, capMs = 420, stableGapMs = 70, animatedCapMs = 280)
+        val QUICK_APP_SETTLE = SettlePolicy(firstEventMs = 420, quietMs = 170, capMs = 850, stableGapMs = 85, animatedCapMs = 580, sampleFromMs = 360)
+        val QUICK_LINK_SETTLE = SettlePolicy(firstEventMs = 300, quietMs = 170, capMs = 850, stableGapMs = 85, animatedCapMs = 550, sampleFromMs = 260)
 
         /** How old a settle sample may be and still stand in for the read after the settle. */
         const val SAMPLE_REUSE_MS = 400L
@@ -876,19 +885,19 @@ internal suspend fun <T : Any> setHintedText(
     focusable: Boolean = true,
 ): Boolean? {
     if (!write(field)) return null
-    delay(200)
+    delay(65)
     // An accepted value may have been formatted, capitalized or truncated by the app.
     val value = read(field) ?: return false
     // A non-focusable placeholder can echo the exact draft until expansion replaces it with an empty editor.
     if (value.isNotEmpty() && (focusable || value != text)) return true
     if (!open()) return false
-    repeat(12) {
-        delay(100)
+    repeat(16) {
+        delay(45)
         val editor = focused() ?: return@repeat
         val draft = read(editor) ?: return false
         if (draft.isNotEmpty()) return draft == text
         if (!write(editor)) return false
-        delay(200)
+        delay(65)
         val retained = read(editor) ?: return false
         if (retained.isEmpty()) return false
         return retained == text ||

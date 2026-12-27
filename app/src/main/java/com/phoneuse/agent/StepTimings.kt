@@ -32,25 +32,25 @@ data class StepTimings(
     fun format(): String {
         StepProfiler.recordIfAttached(this)
         return buildString {
-            append("step=").append(step).append(" model=").append(modelMs).append("ms")
-            firstByteMs?.let { append(" ttfb=").append(it).append("ms") }
-            firstOutputMs?.let { append(" out=").append(it).append("ms") }
-            transport?.let { append(" transport=").append(it) }
-            launchOverlapMs?.let { append(" launch_overlap=").append(it).append("ms") }
-            if (launchFrame) append(" launch_frame=verified")
-            if (restarts > 0) append(" restarts=").append(restarts)
-            append(" in=")
-            inputTokens?.let { append(it).append("tok/") }
-            append(inputChars).append("ch")
-            if (tools.isNotEmpty()) {
-                append(" | ").append(tools.joinToString("+")).append(' ').append(toolMs).append("ms")
-                append(" settle=").append(settleMs).append("ms")
-                settle?.let { append('(').append(it).append(')') }
-                append(" read=").append(readMs).append("ms")
-                if (shotMs > 0) append(" shot=").append(shotMs).append("ms")
-                append(" screen=").append(screenChars).append("ch")
-            }
+        append("step=").append(step).append(" model=").append(modelMs).append("ms")
+        firstByteMs?.let { append(" ttfb=").append(it).append("ms") }
+        firstOutputMs?.let { append(" out=").append(it).append("ms") }
+        transport?.let { append(" transport=").append(it) }
+        launchOverlapMs?.let { append(" launch_overlap=").append(it).append("ms") }
+        if (launchFrame) append(" launch_frame=verified")
+        if (restarts > 0) append(" restarts=").append(restarts)
+        append(" in=")
+        inputTokens?.let { append(it).append("tok/") }
+        append(inputChars).append("ch")
+        if (tools.isNotEmpty()) {
+            append(" | ").append(tools.joinToString("+")).append(' ').append(toolMs).append("ms")
+            append(" settle=").append(settleMs).append("ms")
+            settle?.let { append('(').append(it).append(')') }
+            append(" read=").append(readMs).append("ms")
+            if (shotMs > 0) append(" shot=").append(shotMs).append("ms")
+            append(" screen=").append(screenChars).append("ch")
         }
+    }
     }
 }
 

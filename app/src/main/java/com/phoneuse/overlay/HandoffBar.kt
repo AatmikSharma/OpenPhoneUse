@@ -46,6 +46,7 @@ import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.StopCircle
+import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.theme.pu
 
 /** Two 48dp rows (the reason, then the actions) and the bar's padding. Placement reserves this much. */
@@ -81,9 +82,7 @@ internal fun HandoffBar(
         Modifier
             .widthIn(max = maxWidth)
             .heightIn(max = maxOf(maxHeight, collapsedHeight))
-            .clip(shape)
-            .background(c.surface)
-            .border(1.5.dp, c.secureBorder, shape)
+            .liquidGlass(shape = shape, cornerRadius = 28.dp, elevated = true, refract = true)
             .padding(6.dp)
             .verticalScroll(panelScroll),
     ) {

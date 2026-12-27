@@ -53,7 +53,16 @@ fun HomeContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            tr("What should I do for you?", "무엇을 해 드릴까요?"),
+            "HOPE · Aatmik Sharma",
+            Modifier.padding(bottom = 6.dp),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
+            color = pu.textSub,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            tr("What’s next, Aatmik?", "무엇을 해 드릴까요?"),
             Modifier.semantics { heading() },
             fontSize = 27.sp,
             lineHeight = 36.sp,

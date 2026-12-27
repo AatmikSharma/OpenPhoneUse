@@ -86,8 +86,8 @@ data class PuColors(
 
 val LightPu = PuColors(
     dark = false,
-    bg = Color(0xFFFFFFFF),
-    surface = Color(0xFFFFFFFF),
+    bg = Color(0xFFF3F6FC),
+    surface = Color(0xD9FFFFFF),
     line = Color(0xFFEBEBED),
     lineSoft = Color(0xFFF1F1F4),
     inputBorder = Color(0xFFE4E4E8),
@@ -138,8 +138,8 @@ val LightPu = PuColors(
 
 val DarkPu = PuColors(
     dark = true,
-    bg = Color(0xFF19191A),
-    surface = Color(0xFF1B1B21),
+    bg = Color(0xFF0E1016),
+    surface = Color(0xCC1B1E28),
     line = Color(0xFF303039),
     lineSoft = Color(0xFF26262C),
     inputBorder = Color(0xFF343436),

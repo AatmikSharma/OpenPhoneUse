@@ -93,6 +93,7 @@ import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuSans
 import com.phoneuse.ui.theme.SendCircle
+import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.theme.floating
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.delay
@@ -246,11 +247,9 @@ fun DockContent(
     ) {
         Column(
             Modifier
-                .widthIn(max = 560.dp)
+                .widthIn(max = 580.dp)
                 .fillMaxWidth()
-                .floating(shape, strong = true)
-                .clip(shape)
-                .background(c.surface)
+                .liquidGlass(shape = shape, cornerRadius = 32.dp, elevated = true, refract = true)
                 .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(if (card == null) 10.dp else 14.dp),
         ) {
@@ -348,10 +347,8 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
     ) {
         Row(
             Modifier
-                .widthIn(max = 420.dp)
-                .floating(shape, strong = true)
-                .clip(shape)
-                .background(c.surface)
+                .widthIn(max = 440.dp)
+                .liquidGlass(shape = shape, cornerRadius = 30.dp, elevated = true, refract = true)
                 .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

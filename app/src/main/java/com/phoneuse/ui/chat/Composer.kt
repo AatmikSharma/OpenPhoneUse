@@ -51,6 +51,7 @@ import com.phoneuse.ui.theme.PuSans
 import com.phoneuse.ui.theme.SendCircle
 import com.phoneuse.ui.theme.StopCircle
 import com.phoneuse.ui.theme.floating
+import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.voice.VoiceBar
 import com.phoneuse.voice.VoiceState
@@ -99,8 +100,7 @@ fun Composer(
     Box(
         modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(c.bubble)
+            .liquidGlass(shape = shape, cornerRadius = 30.dp, elevated = true, refract = true)
             .padding(6.dp),
     ) {
         AnimatedContent(

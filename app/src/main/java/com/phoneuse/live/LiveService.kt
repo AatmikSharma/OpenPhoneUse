@@ -1,7 +1,12 @@
 package com.phoneuse.live
 
 import android.Manifest
-import android.app.*
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -13,9 +18,20 @@ import com.phoneuse.app.AuthMode
 import com.phoneuse.i18n.tr
 import com.phoneuse.service.ForegroundStart
 import com.phoneuse.service.PhoneUseAccessibilityService
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Only started from the visible app after the sharing prompt. No automatic resume. */
 class LiveService : Service() {
@@ -30,26 +46,26 @@ class LiveService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        // Every start (this one came through startForegroundService) must reach startForeground first, also one
-        // that stops right away: stopping before it crashes the app.
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val foreground = ForegroundStart.start(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, allowed = mic)
         if (job != null) return START_NOT_STICKY
         if (!foreground) {
-            toast(if (mic) tr("Live couldn't start", "Live를 시작하지 못했어요") else tr("Allow microphone access for Live", "Live에 마이크 권한이 필요해요"))
+            toast(if (mic) tr("HOPE Live couldn't start", "HOPE Live를 시작하지 못했어요") else tr("Allow microphone access for Live", "Live에 마이크 권한이 필요해요"))
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
-        val panel = LivePanel(intent?.getBooleanExtra(CONTROL, false) == true)
+        val control = intent?.getBooleanExtra(CONTROL, false) == true
+        val handsFree = control && intent?.getBooleanExtra(HANDS_FREE, false) == true
+        val panel = LivePanel(control = control, handsFree = handsFree)
         val live = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 session(panel)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                toast(tr("Live ended. Check your Gemini key, model access, network and mic.",
-                    "Live가 종료됐어요. Gemini 키, 모델 사용 권한, 네트워크와 마이크를 확인해 주세요."))
+                toast(tr("HOPE Live ended. Check your Gemini key, model access, network and mic.",
+                    "HOPE Live가 종료됐어요. Gemini 키, 모델 사용 권한, 네트워크와 마이크를 확인해 주세요."))
             } finally {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -91,32 +107,53 @@ class LiveService : Service() {
             val screen = LiveScreen(access.controller, panel, ::available) {
                 withContext(Dispatchers.Main.immediate) { overlay.isInDock(it.x, it.y) }
             }
-            val audio = LiveAudio()
+            val audio = LiveAudio(applicationContext)
+            launch {
+                while (isActive) {
+                    panel.level.value = audio.inputLevel
+                    panel.speaking.value = audio.isSpeaking
+                    delay(33)
+                }
+            }
             withContext(Dispatchers.Default) {
-                connectLive(AppGraph.http, key, panel.control, object : LivePeer {
-                    override suspend fun stream(send: (String) -> Unit) = coroutineScope {
-                        launch {
-                            panel.mic.collectLatest { enabled ->
-                                if (enabled) audio.record { send(LiveProtocol.media(it, false)) }
-                                else send(LiveProtocol.AUDIO_END)
+                audio.withVoiceMode {
+                    connectLive(
+                        http = AppGraph.http,
+                        key = key,
+                        control = panel.control,
+                        handsFree = panel.handsFree,
+                        peer = object : LivePeer {
+                            override suspend fun stream(send: (String) -> Unit) = coroutineScope {
+                                launch {
+                                    panel.mic.collectLatest { enabled ->
+                                        if (enabled) {
+                                            audio.record(
+                                                onBargeIn = { panel.pointer.value = null },
+                                                send = { send(LiveProtocol.media(it, false)) },
+                                            )
+                                        } else {
+                                            send(LiveProtocol.AUDIO_END)
+                                        }
+                                    }
+                                }
+                                launch {
+                                    for (text in panel.instructions) send(LiveProtocol.text(text))
+                                }
+                                launch { audio.playback() }
+                                while (isActive) {
+                                    screen.frame { send(LiveProtocol.media(it, true)) }
+                                    delay(750)
+                                }
                             }
-                        }
-                        launch {
-                            for (text in panel.instructions) send(LiveProtocol.text(text))
-                        }
-                        launch { audio.playback() }
-                        while (isActive) {
-                            screen.frame { send(LiveProtocol.media(it, true)) }
-                            delay(1000)
-                        }
-                    }
-                    override fun play(pcm: ByteArray) = audio.enqueue(pcm)
-                    override fun interrupt() {
-                        audio.interrupt()
-                        panel.pointer.value = null
-                    }
-                    override suspend fun perform(call: LiveCall) = screen.perform(call)
-                })
+                            override fun play(pcm: ByteArray) = audio.enqueue(pcm)
+                            override fun interrupt() {
+                                audio.interrupt()
+                                panel.pointer.value = null
+                            }
+                            override suspend fun perform(call: LiveCall) = screen.perform(call)
+                        },
+                    )
+                }
             }
         } finally {
             overlay.hide()
@@ -126,13 +163,18 @@ class LiveService : Service() {
     private fun notification(): Notification {
         val channel = "gemini_live"
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(channel, "Gemini Live", NotificationManager.IMPORTANCE_LOW))
-        val stop = PendingIntent.getService(this, 0, Intent(this, LiveService::class.java).setAction(STOP),
-            PendingIntent.FLAG_IMMUTABLE)
+            NotificationChannel(channel, "HOPE Live", NotificationManager.IMPORTANCE_LOW),
+        )
+        val stop = PendingIntent.getService(
+            this,
+            0,
+            Intent(this, LiveService::class.java).setAction(STOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
         return Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_stat_phoneuse)
-            .setContentTitle("Gemini Live")
-            .setContentText(tr("Sharing microphone and screen", "마이크와 화면 공유 중"))
+            .setContentTitle("HOPE Live")
+            .setContentText(tr("Full-duplex voice & screen active", "실시간 음성 및 화면 공유 중"))
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, tr("Stop", "종료"), stop).build())
             .build()
@@ -149,6 +191,7 @@ class LiveService : Service() {
 
     companion object {
         const val CONTROL = "control"
+        const val HANDS_FREE = "hands_free"
         private const val STOP = "com.phoneuse.live.STOP"
         private const val NOTIFICATION_ID = 0x5012
     }

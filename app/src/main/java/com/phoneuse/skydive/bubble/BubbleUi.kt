@@ -77,6 +77,8 @@ import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuSans
 import com.phoneuse.ui.theme.SendCircle
+import com.phoneuse.ui.glass.LiquidSpring
+import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.theme.pu
 
 /** The corner of the screen the orb is in, so everything opens away from it. */
@@ -121,7 +123,7 @@ private fun FromOrb(what: String, side: OrbSide, content: @Composable () -> Unit
     val seen = remember(what) { MutableTransitionState(false).apply { targetState = true } }
     key(what) { AnimatedVisibility(
         seen,
-        enter = fadeIn(spring(stiffness = 500f)) + scaleIn(spring(dampingRatio = 0.75f, stiffness = 420f), 0.82f, TransformOrigin(if (side.right) 1f else 0f, if (side.bottom) 0.88f else 0.12f)),
+        enter = fadeIn(LiquidSpring.merge()) + scaleIn(LiquidSpring.bouncy(), 0.72f, TransformOrigin(if (side.right) 1f else 0f, if (side.bottom) 0.88f else 0.12f)),
     ) { content() } }
 }
 
@@ -156,9 +158,7 @@ private fun Speech(line: TalkLine, direction: LayoutDirection, width: Dp, side: 
             Modifier
                 .padding(vertical = 4.dp)
                 .widthIn(max = width)
-                .flat(shape)
-                .clip(shape)
-                .background(c.surface)
+                .liquidGlass(shape = shape, cornerRadius = 22.dp, elevated = true, refract = true)
                 .clickable(role = Role.Button, onClickLabel = tr("Open Skydive", "Skydive 열기"), onClick = onOpen)
                 .heightIn(min = 48.dp, max = 260.dp)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -182,7 +182,7 @@ private fun ConfirmCard(card: DockCard.Confirm, direction: LayoutDirection, widt
     val lines = card.summary.split('\n', limit = 2)
     CompositionLocalProvider(LocalLayoutDirection provides direction) {
         Column(
-            Modifier.padding(vertical = 4.dp).width(width).flat(shape).clip(shape).background(c.surface).padding(14.dp),
+            Modifier.padding(vertical = 4.dp).width(width).liquidGlass(shape = shape, cornerRadius = 22.dp, elevated = true, refract = true).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -202,7 +202,7 @@ private fun Panel(state: BubbleState, direction: LayoutDirection, width: Dp, max
     val c = pu
     val shape = RoundedCornerShape(24.dp)
     Column(
-        Modifier.width(width).flat(shape).clip(shape).background(c.surface).padding(12.dp),
+        Modifier.width(width).liquidGlass(shape = shape, cornerRadius = 24.dp, elevated = true, refract = true).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

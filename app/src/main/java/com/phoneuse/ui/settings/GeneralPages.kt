@@ -8,24 +8,25 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.BuildConfig
 import com.phoneuse.agent.AnswerLength
+import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.agent.Personalization
 import com.phoneuse.agent.StepProfiler
 import com.phoneuse.app.ControlSpeed
@@ -45,14 +47,13 @@ import com.phoneuse.i18n.tr
 import com.phoneuse.ui.chat.DeleteDialog
 import com.phoneuse.ui.theme.BodyText
 import com.phoneuse.ui.theme.ButtonKind
-import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuButton
+import com.phoneuse.ui.theme.PuMono
+import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuDialog
 import com.phoneuse.ui.theme.PuIcons
-import com.phoneuse.ui.theme.PuMono
 import com.phoneuse.ui.theme.Segmented
 import com.phoneuse.ui.theme.pu
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** "맞춤 설정": how it talks to you and what it knows about you. Memory has its own tab. */
@@ -228,10 +229,10 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
             NavRow(PuIcons.Gear, tr("App info in Android settings", "Android 앱 정보"), null, onClick = { Permissions.openAppDetails(context) },
                 sub = tr("Storage, battery use, force stop", "저장공간, 배터리 사용량, 강제 종료"))
         }
-        Section(tr("Experimental features", "실험 기능"))
+        Section(tr("Live & Voice", "라이브 및 음성"))
         Group {
-            SwitchRow(PuIcons.Mic, tr("Gemini Live (experimental)", "Gemini Live (실험)"),
-                tr("Experimental: may change or stop working. Adds it to the chat's ⋯ menu.", "실험 기능이라 바뀌거나 잘 안 될 수 있어요. 대화 화면 ⋯ 메뉴에 나와요."),
+            SwitchRow(PuIcons.Mic, tr("HOPE Live label in top bar", "상단 바에 HOPE Live 표시"),
+                tr("HOPE Live is always available from the top bar. Toggle for extended label.", "상단 바에서 언제든 HOPE Live를 시작할 수 있어요."),
                 geminiLive, first = true, anchor = "advanced.geminiLive") { v -> scope.launch { settings.setGeminiLive(v) } }
         }
     }
@@ -243,12 +244,12 @@ private fun StepProfilerDialog(version: Int, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val report = remember(version) { StepProfiler.reportText() }
     PuDialog(
-        title = tr("Step Latency Profiler", "단계 지연 프로파일러"),
+        title = tr("HOPE Step Latency Profiler", "HOPE 단계 지연 프로파일러"),
         onDismiss = onDismiss,
         confirm = tr("Copy report", "리포트 복사"),
         onConfirm = {
             val cm = context.getSystemService(ClipboardManager::class.java)
-            cm?.setPrimaryClip(ClipData.newPlainText("OpenPhoneUse Latency Report", report))
+            cm?.setPrimaryClip(ClipData.newPlainText("HOPE Latency Report", report))
             Toast.makeText(context, tr("Report copied", "리포트를 복사했어요"), Toast.LENGTH_SHORT).show()
         },
         dismiss = tr("Close", "닫기"),
@@ -301,8 +302,8 @@ private fun StepProfilerDialog(version: Int, onDismiss: () -> Unit) {
 @Composable
 internal fun AboutPage(onOpenLicenses: () -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
     SettingsPage(tr("About", "앱 정보"), onBack, modifier) {
-        Text("OpenPhoneUse", Modifier.fillMaxWidth().padding(top = 16.dp), fontSize = 20.sp, color = pu.text, textAlign = TextAlign.Center)
-        Text(tr("An open-source AI that uses your phone for you", "폰을 대신 써 주는 오픈소스 AI"), Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp), fontSize = 13.sp, color = pu.textSub, textAlign = TextAlign.Center)
+        Text(OwnerProfile.ASSISTANT_NAME, Modifier.fillMaxWidth().padding(top = 16.dp), fontSize = 22.sp, color = pu.text, textAlign = TextAlign.Center)
+        Text(tr("Personal AI assistant exclusively for ${OwnerProfile.OWNER_NAME}", "${OwnerProfile.OWNER_NAME} 전용 개인 AI 비서"), Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp), fontSize = 13.sp, color = pu.textSub, textAlign = TextAlign.Center)
         Group {
             SettingRow(PuIcons.Info, tr("Version", "버전"), anchor = "about.version") { ValueText(BuildConfig.VERSION_NAME, mono = true, chevron = false) }
             NavRow(PuIcons.File, tr("Open-source licenses", "오픈소스 라이선스"), null, sub = tr("Libraries bundled in this app", "이 앱에 들어 있는 라이브러리"), onClick = onOpenLicenses, anchor = "about.licenses")
@@ -428,4 +429,3 @@ internal fun AboutDialog(initial: String, onSave: (String) -> Unit, onDismiss: (
         )
     }
 }
-// END_OF_GENERAL_PAGES

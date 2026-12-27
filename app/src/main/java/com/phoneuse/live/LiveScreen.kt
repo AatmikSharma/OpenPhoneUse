@@ -1,35 +1,59 @@
 package com.phoneuse.live
 
-import com.phoneuse.agent.*
+import com.phoneuse.agent.ActionFact
+import com.phoneuse.agent.DeviceController
+import com.phoneuse.agent.GlobalAction
+import com.phoneuse.agent.ToolExecutor
+import com.phoneuse.agent.UserGate
 import com.phoneuse.i18n.tr
 import com.phoneuse.model.InputItem
 import com.phoneuse.risk.RiskCategory
 import com.phoneuse.screen.ScreenSnapshot
 import com.phoneuse.screen.TreeCompressor
 import com.phoneuse.screen.UiNode
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.*
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
 import kotlin.math.roundToInt
 
 internal data class Pixel(val x: Int, val y: Int)
 internal data class Proposal(
-    val label: String, val start: Pixel?, val end: Pixel? = null,
+    val label: String,
+    val start: Pixel?,
+    val end: Pixel? = null,
+    val risky: Boolean = false,
     val decision: CompletableDeferred<Boolean> = CompletableDeferred(),
 )
-internal class LivePanel(val control: Boolean) {
+
+internal class LivePanel(
+    val control: Boolean,
+    val handsFree: Boolean = false,
+) {
     val mic = MutableStateFlow(true)
     val editing = MutableStateFlow(false)
     val instructions = Channel<String>(1)
     val status = MutableStateFlow(tr("Connecting…", "연결 중…"))
     val proposal = MutableStateFlow<Proposal?>(null)
     val pointer = MutableStateFlow<Pixel?>(null)
+    val level = MutableStateFlow(0f)
+    val speaking = MutableStateFlow(false)
 }
 
-internal data class LiveStep(val request: InputItem.FunctionCall?, val preview: Proposal)
+internal data class LiveStep(
+    val request: InputItem.FunctionCall?,
+    val preview: Proposal,
+    val risk: String = "none",
+)
 
 /** Rebuild every argument locally. No user_authorized, submit, URIs, batches or arbitrary tool names. */
 internal fun LiveCall.validate(control: Boolean, width: Int, height: Int): LiveStep? {
@@ -43,32 +67,62 @@ internal fun LiveCall.validate(control: Boolean, width: Int, height: Int): LiveS
         val y = axis("y$suffix", height) ?: return null
         return Pixel(x, y)
     }
-    // The Live model judges each action's risk, as the agent does. An approval of the proposal never stands in for
-    // a declared risk: the executor's card for it is refused (see LiveScreen.perform).
     val risk = (args["risk"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.lowercase() ?: "none"
     if (risk !in LIVE_RISKS) return null
+    val risky = risk != "none"
     fun call(tool: String, body: JsonObjectBuilder.() -> Unit) =
         InputItem.FunctionCall(id, tool, buildJsonObject { body(); put("risk", risk) }.toString())
     return when (name) {
         "point", "tap", "type_text" -> {
             val p = point("") ?: return null
-            if (name == "point") return LiveStep(null, Proposal("", p))
+            if (name == "point") return LiveStep(null, Proposal("", p), "none")
             val text = if (name == "type_text") {
                 (args["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                     ?.takeIf { it.isNotBlank() && it.length <= 120 && it.none(Char::isISOControl) } ?: return null
             } else null
             val label = if (text == null) tr("Tap the marked spot?", "표시한 곳을 누를까요?")
-                else tr("Replace field with “$text”?", "입력란을 ‘$text’로 바꿀까요?")
-            LiveStep(call(name) { put("x", p.x); put("y", p.y); text?.let { put("text", it) } }, Proposal(label, p))
+            else tr("Replace field with “$text”?", "입력란을 ‘$text’로 바꿀까요?")
+            LiveStep(call(name) { put("x", p.x); put("y", p.y); text?.let { put("text", it) } }, Proposal(label, p, risky = risky), risk)
         }
         "swipe" -> {
             val a = point("1") ?: return null
             val b = point("2") ?: return null
-            LiveStep(call(name) {
-                put("x1", a.x); put("y1", a.y); put("x2", b.x); put("y2", b.y)
-            }, Proposal(tr("Swipe along the arrow?", "화살표 방향으로 밀까요?"), a, b))
+            LiveStep(
+                call(name) { put("x1", a.x); put("y1", a.y); put("x2", b.x); put("y2", b.y) },
+                Proposal(tr("Swipe along the arrow?", "화살표 방향으로 밀까요?"), a, b, risky = risky),
+                risk,
+            )
         }
-        "back" -> LiveStep(call("press_key") { put("key", "back") }, Proposal(tr("Go back?", "뒤로 갈까요?"), null))
+        "scroll" -> {
+            val dir = (args["direction"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.lowercase()
+                ?.takeIf { it in setOf("up", "down", "left", "right") } ?: return null
+            val cx = width / 2
+            val cy = height / 2
+            val dx = (width * 0.28).roundToInt()
+            val dy = (height * 0.28).roundToInt()
+            val (a, b) = when (dir) {
+                "down" -> Pixel(cx, cy + dy) to Pixel(cx, cy - dy)
+                "up" -> Pixel(cx, cy - dy) to Pixel(cx, cy + dy)
+                "right" -> Pixel(cx + dx, cy) to Pixel(cx - dx, cy)
+                else -> Pixel(cx - dx, cy) to Pixel(cx + dx, cy)
+            }
+            LiveStep(
+                call("swipe") { put("x1", a.x); put("y1", a.y); put("x2", b.x); put("y2", b.y) },
+                Proposal(tr("Scroll $dir?", "$dir 방향으로 스크롤할까요?"), a, b, risky = risky),
+                risk,
+            )
+        }
+        "open_app" -> {
+            val appName = (args["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+                ?.takeIf { it.isNotBlank() && it.length <= 60 && it.none(Char::isISOControl) } ?: return null
+            LiveStep(
+                InputItem.FunctionCall(id, "open_app", buildJsonObject { put("name", appName) }.toString()),
+                Proposal(tr("Open $appName?", "$appName 열까요?"), null),
+                "none",
+            )
+        }
+        "back" -> LiveStep(call("press_key") { put("key", "back") }, Proposal(tr("Go back?", "뒤로 갈까요?"), null), "none")
+        "home" -> LiveStep(call("press_key") { put("key", "home") }, Proposal(tr("Go to Home?", "홈으로 갈까요?"), null), "none")
         else -> null
     }
 }
@@ -79,13 +133,30 @@ internal class LiveScreen(
     private val unlocked: () -> Boolean,
     private val covered: suspend (Pixel) -> Boolean,
 ) {
-    // A normal per-action approval is never a substitute for the agent's risk checks.
-    private val manual = object : UserGate {
-        override suspend fun confirm(category: RiskCategory, summary: String) = false
+    // In confirm-steps mode (handsFree = false), normal approval never overrides a declared risk.
+    // In hands-free mode (handsFree = true), payments/messages/deletions/security ALWAYS open a dedicated confirm card.
+    private val gate = object : UserGate {
+        override suspend fun confirm(category: RiskCategory, summary: String): Boolean {
+            if (!panel.handsFree) return false
+            val title = when (category) {
+                RiskCategory.MONEY -> tr("Confirm payment: $summary", "결제 확인: $summary")
+                RiskCategory.SEND -> tr("Confirm sending: $summary", "전송 확인: $summary")
+                RiskCategory.DELETE -> tr("Confirm delete: $summary", "삭제 확인: $summary")
+                RiskCategory.SECURITY -> tr("Confirm security action: $summary", "보안 확인: $summary")
+                RiskCategory.CHANGE -> tr("Confirm change: $summary", "변경 확인: $summary")
+            }
+            val prompt = Proposal(title, start = null, risky = true)
+            panel.proposal.value = prompt
+            return try {
+                withTimeoutOrNull(20_000) { prompt.decision.await() } == true
+            } finally {
+                panel.proposal.compareAndSet(prompt, null)
+            }
+        }
         override suspend fun ask(question: String, options: List<String>) = error("Manual action required")
         override suspend fun handToUser(reason: String) = error("Manual action required")
     }
-    // The risk check can itself suspend for another capture. Recheck at the dispatch boundary too.
+
     private var approved: ScreenSnapshot? = null
     private val guarded = object : DeviceController by device {
         private suspend fun stillApproved(): Boolean {
@@ -105,9 +176,10 @@ internal class LiveScreen(
             !covered(Pixel(x1, y1)) && stillApproved() && device.swipe(x1, y1, x2, y2, durationMs)
 
         override suspend fun globalAction(action: GlobalAction) =
-            action == GlobalAction.BACK && device.canCaptureScreen() && stillApproved() && device.globalAction(action)
+            (action == GlobalAction.BACK || (panel.handsFree && action == GlobalAction.HOME)) &&
+                device.canCaptureScreen() && stillApproved() && device.globalAction(action)
     }
-    private val executor = ToolExecutor(guarded, manual, trustUserAuthorized = false, visionOnly = true)
+    private val executor = ToolExecutor(guarded, gate, trustUserAuthorized = false, visionOnly = true)
     private var last: ScreenSnapshot? = null
     private val lock = Mutex()
 
@@ -127,13 +199,16 @@ internal class LiveScreen(
             last = null
             panel.pointer.value = null
             panel.status.value = if (before.ownAppInFront) tr("Open another app", "다른 앱을 열어 주세요")
-                else tr("Screen paused", "화면 공유 대기")
+            else tr("Screen paused", "화면 공유 대기")
         } else {
             send(jpeg)
             if (last != after) panel.pointer.value = null
             last = after.takeIf { before == after }
-            panel.status.value = if (panel.control) tr("Sharing · ask to act", "공유 중 · 승인 후 조작")
-                else tr("Sharing · guide", "공유 중 · 안내")
+            panel.status.value = when {
+                panel.control && panel.handsFree -> tr("HOPE Live · hands-free", "HOPE Live · 핸즈프리")
+                panel.control -> tr("HOPE Live · ask to act", "HOPE Live · 승인 후 조작")
+                else -> tr("HOPE Live · guide", "HOPE Live · 안내")
+            }
         }
     }
 
@@ -151,13 +226,21 @@ internal class LiveScreen(
         }
         last = null
         panel.pointer.value = null
-        panel.proposal.value = prompt
-        try {
-            if (withTimeoutOrNull(15_000) { prompt.decision.await() } != true) return "Declined. Do not retry."
-            if (points.any { covered(it) } || device.confirmationSnapshot() != screen || !shareable(screen)) return stale
-        } finally {
-            panel.proposal.value = null
+
+        val needsExplicitPrompt = !panel.handsFree
+        if (needsExplicitPrompt) {
+            panel.proposal.value = prompt
+            try {
+                if (withTimeoutOrNull(15_000) { prompt.decision.await() } != true) return "Declined. Do not retry."
+                if (points.any { covered(it) } || device.confirmationSnapshot() != screen || !shareable(screen)) return stale
+            } finally {
+                panel.proposal.value = null
+            }
+        } else {
+            // Brief visual marker for hands-free safe actions while ToolExecutor still enforces risk confirmations
+            prompt.start?.let { panel.pointer.value = it }
         }
+
         currentCoroutineContext().ensureActive()
         approved = screen
         val result = try {

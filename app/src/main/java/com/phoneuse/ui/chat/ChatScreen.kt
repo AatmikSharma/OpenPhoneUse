@@ -86,6 +86,8 @@ import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.RoundBtn
 import com.phoneuse.ui.theme.floating
+import androidx.compose.ui.graphics.Color
+import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.voice.VoiceState
 import kotlinx.coroutines.delay
@@ -232,7 +234,7 @@ fun ChatScreen(
 
     var hearing by remember { mutableStateOf<VoiceState?>(null) }
     val mood = if (hearing != null) BuddyMood.LISTENING else agentMood(asking = card != null, running = runningHere, acting = liveSteps.isNotEmpty())
-    Box(modifier.fillMaxSize().background(c.bg)) {
+    Box(modifier.fillMaxSize().background(Color.Transparent)) {
         if (!progress) HomeLight(visible = home)
         Column(Modifier.fillMaxSize()) {
             if (progress) {
@@ -412,7 +414,6 @@ private fun TopBar(
     modifier: Modifier = Modifier,
 ) {
     val c = pu
-    var menu by remember { mutableStateOf(false) }
     var live by remember { mutableStateOf(false) }
     // A flat bar: past conversations, the agent and its model in the middle, the rest behind "⋯".
     Box(modifier.fillMaxWidth().height(BAR_HEIGHT).padding(horizontal = 8.dp)) {
@@ -450,20 +451,28 @@ private fun TopBar(
             )
             Icon(PuIcons.ChevronDown, null, tint = c.textSub, modifier = Modifier.size(14.dp))
         }
-        // The menu holds only the experimental Gemini Live, so it is there only when that is turned on.
-        if (geminiLive) Box(Modifier.align(Alignment.CenterEnd)) {
-            IconBtn(PuIcons.More, tr("More", "더 보기"), { menu = true })
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = c.surface, shape = RoundedCornerShape(20.dp)) {
-                // An empty chat is already new.
-                DropdownMenuItem(
-                    text = { Text("Gemini Live", color = c.text) },
-                    leadingIcon = { Icon(PuIcons.Mic, null, tint = c.text, modifier = Modifier.size(20.dp)) },
-                    onClick = { menu = false; live = true },
-                )
-            }
+        // Always-accessible Liquid Glass HOPE Live launcher in the top bar.
+        Row(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 4.dp)
+                .heightIn(min = 40.dp)
+                .liquidGlass(shape = CircleShape, cornerRadius = 20.dp, elevated = true)
+                .clickable(role = Role.Button) { live = true }
+                .padding(horizontal = 13.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(PuIcons.Mic, null, tint = c.text, modifier = Modifier.size(16.dp))
+            Text(
+                if (geminiLive) "HOPE Live" else "Live",
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = c.text,
+            )
         }
     }
-    if (live && geminiLive) com.phoneuse.live.LiveDialog { live = false }
+    if (live) com.phoneuse.live.LiveDialog { live = false }
 }
 
 /** In a small window beside the app being operated: who is working and the way to stop it, in place of the top bar. */

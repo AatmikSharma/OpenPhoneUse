@@ -35,6 +35,7 @@ import com.phoneuse.screen.Bounds
 import com.phoneuse.service.OverlayHooks
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.chat.PanelDraft
+import com.phoneuse.ui.glass.WindowGlassHelper
 import com.phoneuse.ui.theme.PhoneUseTheme
 import com.phoneuse.ui.theme.isDark
 import kotlinx.coroutines.Dispatchers
@@ -174,7 +175,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             gravity = dockGravity
             @Suppress("DEPRECATION") // the replacement (setFitInsetsTypes) does not cover IME resizing on API 30
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            title = "PhoneUse dock"
+            title = "HOPE dock"
+            WindowGlassHelper.applyCrossWindowBlur(wm, this, blurRadiusPx = 30)
         }
         val draft = PanelDraft()
         panelDraft = draft
@@ -603,7 +605,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private companion object {
         /** A run never holds the screen on longer than this, even if the overlay is never hidden. */
         const val TAG = "PhoneUse"
-        const val APPLY_DELAY_MS = 32L
+        const val APPLY_DELAY_MS = 16L
         /** The longest a gesture waits for the blocker to stop taking touches (a frame that never comes). */
         const val APPLIED_TIMEOUT_MS = 400L
         /** How long a touch mark stays on screen. */
