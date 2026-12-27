@@ -1,6 +1,7 @@
 package com.phoneuse
 
 import android.app.Application
+import com.phoneuse.agent.AdaptiveBrain
 import com.phoneuse.agent.StepProfiler
 import com.phoneuse.app.AppGraph
 import com.phoneuse.i18n.Lang
@@ -11,6 +12,7 @@ class PhoneUseApp : Application() {
     override fun onCreate() {
         super.onCreate()
         StepProfiler.init(File(filesDir, "step_profiler"))
+        AdaptiveBrain.init(File(filesDir, "adaptive_brain"))
         updateLanguage(resources.configuration)
         // OSM tile policy: identify the app; keep tiles in the cache dir (no storage permission needed).
         Configuration.getInstance().apply {

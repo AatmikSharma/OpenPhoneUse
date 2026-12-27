@@ -2,6 +2,7 @@ package com.phoneuse.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -638,8 +639,7 @@ class AccessibilityDeviceController(
     override suspend fun launchApp(packageName: String, fresh: Boolean): Boolean {
         val s = service()
         val intent = s.packageManager.getLaunchIntentForPackage(packageName) ?: return false
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (!fresh) intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         // Clears the app's back stack, so a finished booking or an old search from last time is not the first screen.
         if (fresh) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
         return start(s, intent)
@@ -690,7 +690,8 @@ class AccessibilityDeviceController(
 
     private fun start(s: PhoneUseAccessibilityService, intent: Intent): Boolean =
         try {
-            s.startActivity(intent)
+            val opts = runCatching { ActivityOptions.makeCustomAnimation(s, 0, 0).toBundle() }.getOrNull()
+            if (opts != null) s.startActivity(intent, opts) else s.startActivity(intent)
             true
         } catch (_: ActivityNotFoundException) {
             false
@@ -700,14 +701,25 @@ class AccessibilityDeviceController(
             false
         }
 
+    @Volatile private var cachedApps: List<AppInfo> = emptyList()
+    @Volatile private var cachedAppsAt: Long = 0L
+
     override suspend fun installedApps(): List<AppInfo> {
+        val now = SystemClock.uptimeMillis()
+        val existing = cachedApps
+        if (existing.isNotEmpty() && now - cachedAppsAt < APPS_CACHE_MS) return existing
         val pm = service().packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return withContext(Dispatchers.Default) {
+        val fresh = withContext(Dispatchers.Default) {
             pm.queryIntentActivities(intent, 0)
                 .distinctBy { it.activityInfo.packageName }
                 .map { AppInfo(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
         }
+        if (fresh.isNotEmpty()) {
+            cachedApps = fresh
+            cachedAppsAt = SystemClock.uptimeMillis()
+        }
+        return fresh
     }
 
     /** A plain screen read: a short quiet (or a stable tree, not while loading), capped by [timeoutMs]. */
@@ -821,6 +833,7 @@ class AccessibilityDeviceController(
         /** How far up from the named element a clickable parent is looked for (a label inside a list row). */
         const val CLICK_PARENT_DEPTH = 3
         const val TAP_MS = 12L
+        const val APPS_CACHE_MS = 30_000L
         const val APP_WINDOW_WAIT_MS = 600L
         const val APP_WINDOW_POLL_MS = 16L
 
@@ -836,12 +849,12 @@ class AccessibilityDeviceController(
         val DIRECTIONS = setOf("up", "down", "left", "right")
         val SETTINGS_ACTION = Regex("""^android\.settings\.[A-Z_]+$""")
         // Tuned for fast, reliable event-driven settles on Xiaomi Pad 6 (Snapdragon 870 / 144Hz).
-        val SETTLE = SettlePolicy(firstEventMs = 340, quietMs = 90, capMs = 900, stableGapMs = 75, animatedCapMs = 450)
+        val SETTLE = SettlePolicy(firstEventMs = 260, quietMs = 75, capMs = 720, stableGapMs = 60, animatedCapMs = 380)
 
         /**
          * Opening an app: waits long enough for cold-start handoff without burning 3 seconds on fast launches.
          */
-        val APP_SETTLE = SettlePolicy(firstEventMs = 950, quietMs = 180, capMs = 2000, stableGapMs = 90, animatedCapMs = 1200, sampleFromMs = 650)
+        val APP_SETTLE = SettlePolicy(firstEventMs = 650, quietMs = 130, capMs = 1500, stableGapMs = 75, animatedCapMs = 900, sampleFromMs = 400)
 
         /** Opening a link or intent: responsive handoff with fast no-change bailout. */
         val LINK_SETTLE = SettlePolicy(firstEventMs = 550, quietMs = 180, capMs = 1800, stableGapMs = 90, animatedCapMs = 1000, sampleFromMs = 450)
@@ -849,7 +862,7 @@ class AccessibilityDeviceController(
         /**
          * Quick settles for speculative steps: return on first crisp quiet/stable point while the loop keeps watching.
          */
-        val QUICK_SETTLE = SettlePolicy(firstEventMs = 180, quietMs = 85, capMs = 420, stableGapMs = 70, animatedCapMs = 280)
+        val QUICK_SETTLE = SettlePolicy(firstEventMs = 140, quietMs = 70, capMs = 340, stableGapMs = 55, animatedCapMs = 220)
         val QUICK_APP_SETTLE = SettlePolicy(firstEventMs = 420, quietMs = 170, capMs = 850, stableGapMs = 85, animatedCapMs = 580, sampleFromMs = 360)
         val QUICK_LINK_SETTLE = SettlePolicy(firstEventMs = 300, quietMs = 170, capMs = 850, stableGapMs = 85, animatedCapMs = 550, sampleFromMs = 260)
 

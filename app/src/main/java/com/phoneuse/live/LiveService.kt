@@ -13,10 +13,12 @@ import android.content.pm.ServiceInfo
 import android.os.PowerManager
 import android.widget.Toast
 import com.phoneuse.R
+import com.phoneuse.agent.AdaptiveBrain
+import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.AuthMode
-import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.i18n.tr
+import com.phoneuse.phone.AndroidPhone
 import com.phoneuse.service.ForegroundStart
 import com.phoneuse.service.PhoneUseAccessibilityService
 import kotlinx.coroutines.CancellationException
@@ -34,7 +36,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Only started from the visible app after the sharing prompt. No automatic resume. */
+/** Full-duplex HOPE Jarvis Live service. Persists across app close until explicitly stopped. */
 class LiveService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
@@ -45,7 +47,7 @@ class LiveService : Service() {
         if (intent?.action == STOP) {
             job?.cancel()
             stopSelf()
-            return START_STICKY
+            return START_NOT_STICKY
         }
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val foreground = ForegroundStart.start(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, allowed = mic)
@@ -54,10 +56,10 @@ class LiveService : Service() {
             toast(if (mic) tr("HOPE Live couldn't start", "HOPE Live를 시작하지 못했어요") else tr("Allow microphone access for Live", "Live에 마이크 권한이 필요해요"))
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
-            return START_STICKY
+            return START_NOT_STICKY
         }
-        val control = intent?.getBooleanExtra(CONTROL, false) == true
-        val handsFree = control && intent?.getBooleanExtra(HANDS_FREE, false) == true
+        val control = intent?.getBooleanExtra(CONTROL, true) ?: true
+        val handsFree = control && (intent?.getBooleanExtra(HANDS_FREE, true) ?: true)
         val panel = LivePanel(control = control, handsFree = handsFree)
         val live = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -65,8 +67,12 @@ class LiveService : Service() {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                toast(tr("HOPE Live ended. Check your Gemini key, model access, network and mic.",
-                    "HOPE Live가 종료됐어요. Gemini 키, 모델 사용 권한, 네트워크와 마이크를 확인해 주세요."))
+                toast(
+                    tr(
+                        "HOPE Live ended. Check your Gemini key, model access, network and mic.",
+                        "HOPE Live가 종료됐어요. Gemini 키, 모델 사용 권한, 네트워크와 마이크를 확인해 주세요.",
+                    ),
+                )
             } finally {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -93,22 +99,27 @@ class LiveService : Service() {
             access === PhoneUseAccessibilityService.instance && overlay === access.overlay && !overlay.isClosed
         check(available() && access.isConnectionLive())
         overlay.showLive(panel) { job?.cancel() }
-        panel.instructions.trySend(OwnerProfile.liveGreetingLine())
         try {
             val settings = AppGraph.settings
             val key = settings.providerKey(AuthMode.GEMINI).first()
             check(key.isNotBlank())
             launch {
-                while (available()) delay(200)
+                while (available()) delay(250)
                 job?.cancel()
             }
             launch {
                 settings.providerKey(AuthMode.GEMINI).first { it != key }
                 job?.cancel()
             }
-            val screen = LiveScreen(access.controller, panel, ::available) {
-                withContext(Dispatchers.Main.immediate) { overlay.isInDock(it.x, it.y) }
-            }
+            val phoneAccess = runCatching { AndroidPhone.access(applicationContext, AppGraph.http) }.getOrNull()
+            val screen = LiveScreen(
+                device = access.controller,
+                panel = panel,
+                unlocked = ::available,
+                covered = { withContext(Dispatchers.Main.immediate) { overlay.isInDock(it.x, it.y) } },
+                appContext = applicationContext,
+                phone = phoneAccess,
+            )
             val audio = LiveAudio(applicationContext)
             launch {
                 while (isActive) {
@@ -126,6 +137,8 @@ class LiveService : Service() {
                         handsFree = panel.handsFree,
                         peer = object : LivePeer {
                             override suspend fun stream(send: (String) -> Unit) = coroutineScope {
+                                // Immediate Boss greeting the instant Live connects
+                                send(LiveProtocol.text(OwnerProfile.liveGreetingPrompt()))
                                 launch {
                                     panel.mic.collectLatest { enabled ->
                                         if (enabled) {
@@ -139,12 +152,17 @@ class LiveService : Service() {
                                     }
                                 }
                                 launch {
-                                    for (text in panel.instructions) send(LiveProtocol.text(text))
+                                    for (text in panel.instructions) {
+                                        AdaptiveBrain.recordCommand(text)
+                                        send(LiveProtocol.text(text))
+                                    }
                                 }
                                 launch { audio.playback() }
+                                // Smart delta-driven frame streaming: instant on screen change, zero spam when idle!
                                 while (isActive) {
-                                    screen.frame { send(LiveProtocol.media(it, true)) }
-                                    delay(250)
+                                    screen.frame(onlyIfChanged = true) { send(LiveProtocol.media(it, true)) }
+                                    val rev = access.controller.screenRevision()
+                                    access.controller.awaitScreenChange(rev, 350L)
                                 }
                             }
                             override fun play(pcm: ByteArray) = audio.enqueue(pcm)
@@ -175,8 +193,8 @@ class LiveService : Service() {
         )
         return Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_stat_phoneuse)
-            .setContentTitle("HOPE Live")
-            .setContentText(tr("Full-duplex voice & screen active", "실시간 음성 및 화면 공유 중"))
+            .setContentTitle("HOPE Jarvis Live")
+            .setContentText(tr("Active in background — tap Stop anytime", "백그라운드 실행 중 — 언제든 종료"))
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, tr("Stop", "종료"), stop).build())
             .build()
@@ -184,6 +202,7 @@ class LiveService : Service() {
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
+    /** Keep Live Mode alive even when Boss swipes away or closes HOPE from Recents. */
     override fun onTaskRemoved(rootIntent: Intent?) = Unit
 
     override fun onDestroy() {

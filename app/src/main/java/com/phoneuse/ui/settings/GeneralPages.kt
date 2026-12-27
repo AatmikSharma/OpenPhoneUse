@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.BuildConfig
 import com.phoneuse.agent.AnswerLength
+import com.phoneuse.agent.AdaptiveBrain
 import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.agent.Personalization
 import com.phoneuse.agent.StepProfiler
@@ -142,7 +143,7 @@ internal fun NotificationsPage(settings: SettingsStore, resumeTick: Int, onBack:
     }
     if (quietDialog) ChoiceDialog(
         tr("Quiet hours", "방해하지 않는 시간"), QUIET_OPTIONS.map { it to quietLabel(it) }, if (quiet.on) quiet else QUIET_OPTIONS.first(), { quietDialog = false },
-        note = tr("During this time, OpenPhoneUse notifications arrive without sound or vibration.", "이 시간에는 OpenPhoneUse 알림이 소리와 진동 없이 와요."),
+        note = tr("During this time, HOPE notifications arrive without sound or vibration.", "이 시간에는 HOPE 알림이 소리와 진동 없이 와요."),
     ) { v -> scope.launch { settings.setQuietHours(v) } }
 }
 
@@ -211,6 +212,9 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
     val profilerVersion by StepProfiler.version.collectAsState()
     var profilerOpen by remember { mutableStateOf(false) }
     val profilerBadge = remember(profilerVersion) { StepProfiler.badgeText() }
+    val brainVersion by AdaptiveBrain.version.collectAsState()
+    var brainOpen by remember { mutableStateOf(false) }
+    val brainBadge = remember(brainVersion) { AdaptiveBrain.badgeText() }
     SettingsPage(tr("Advanced", "고급"), onBack, modifier) {
         Group(Modifier.padding(top = 6.dp)) {
             SwitchRow(PuIcons.Gear, tr("Show diagnostic controls", "진단 도구 표시"),
@@ -226,6 +230,14 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
                 sub = tr("Measure ms/step, settle, read & screen size (Before/After)", "단계별 시간, 대기, 화면 읽기 크기를 측정해요"),
                 mono = true,
             )
+            NavRow(
+                PuIcons.Spark,
+                tr("HOPE Adaptive Brain", "HOPE 적응형 학습"),
+                brainBadge,
+                onClick = { brainOpen = true },
+                sub = tr("Auto-learned habits, language style & Boss preferences", "자동 학습된 습관, 말투, 선호 설정"),
+                mono = true,
+            )
             NavRow(PuIcons.Gear, tr("App info in Android settings", "Android 앱 정보"), null, onClick = { Permissions.openAppDetails(context) },
                 sub = tr("Storage, battery use, force stop", "저장공간, 배터리 사용량, 강제 종료"))
         }
@@ -237,6 +249,7 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
         }
     }
     if (profilerOpen) StepProfilerDialog(profilerVersion) { profilerOpen = false }
+    if (brainOpen) AdaptiveBrainDialog(brainVersion) { brainOpen = false }
 }
 
 @Composable
@@ -427,5 +440,54 @@ internal fun AboutDialog(initial: String, onSave: (String) -> Unit, onDismiss: (
             Modifier.fillMaxWidth().padding(top = 8.dp, end = 4.dp),
             style = MonoStyle, fontSize = 12.5.sp, color = c.textSub, textAlign = TextAlign.End,
         )
+    }
+}
+
+
+@Composable
+private fun AdaptiveBrainDialog(version: Int, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val report = remember(version) { AdaptiveBrain.summaryReport() }
+    PuDialog(
+        title = tr("HOPE Adaptive Brain", "HOPE 적응형 학습"),
+        onDismiss = onDismiss,
+        confirm = tr("Copy summary", "요약 복사"),
+        onConfirm = {
+            val cm = context.getSystemService(ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText("HOPE Adaptive Brain", report))
+            Toast.makeText(context, tr("Copied", "복사했어요"), Toast.LENGTH_SHORT).show()
+        },
+        dismiss = tr("Close", "닫기"),
+    ) {
+        Text(
+            report,
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(pu.sunken)
+                .heightIn(max = 320.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            fontFamily = PuMono,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            color = pu.text2,
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PuButton(
+                tr("Reset learned habits", "학습 초기화"),
+                onClick = {
+                    AdaptiveBrain.reset()
+                    Toast.makeText(context, tr("Adaptive Brain cleared", "학습 기록을 초기화했어요"), Toast.LENGTH_SHORT).show()
+                },
+                Modifier.weight(1f),
+                kind = ButtonKind.DANGER,
+                height = 42.dp,
+                fontSize = 13,
+            )
+        }
     }
 }

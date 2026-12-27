@@ -151,7 +151,7 @@ internal class LiveAudio(private val context: Context? = null) {
 
                     send(chunk.copyOf(n))
                 } else {
-                    Thread.yield()
+                    delay(3)
                 }
             }
         } finally {
@@ -213,7 +213,7 @@ internal class LiveAudio(private val context: Context? = null) {
                     if (isSpeaking && (SystemClock.uptimeMillis() - lastPlaybackWriteAt) > 220L) {
                         isSpeaking = false
                     }
-                    Thread.yield()
+                    delay(3)
                     continue
                 }
                 isSpeaking = true
@@ -225,7 +225,7 @@ internal class LiveAudio(private val context: Context? = null) {
                         offset += n
                         lastPlaybackWriteAt = SystemClock.uptimeMillis()
                     } else {
-                        Thread.yield()
+                        delay(3)
                     }
                 }
             }

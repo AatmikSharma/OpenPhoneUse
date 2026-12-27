@@ -53,6 +53,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -143,7 +146,7 @@ internal fun LiveDialog(close: () -> Unit) {
             Text("HOPE Live", fontWeight = FontWeight.Bold, fontSize = 22.sp, color = pu.text)
             Text(
                 tr(
-                    "Continuous two-way voice (Hindi, Hinglish, English) with instant barge-in, echo cancellation, and live screen vision for Aatmik.",
+                    "Full JARVIS voice & typing (Hindi, Hinglish, English) with instant barge-in, ReVanced Music control, background persistence, and self-learning memory for Boss.",
                     "실시간 양방향 음성(한국어·영어·힌디어)과 화면 공유로 바로 대화하고 조작해요.",
                 ),
                 color = pu.text2,
@@ -273,24 +276,36 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
             }
             if (editing) {
                 val requester = remember { FocusRequester() }
-                LaunchedEffect(Unit) { requester.requestFocus() }
+                val keyboard = LocalSoftwareKeyboardController.current
+                fun sendTyped() {
+                    val text = draft.trim()
+                    if (text.isEmpty()) return
+                    if (panel.instructions.trySend(text).isSuccess) {
+                        draft = ""
+                        keyboard?.hide()
+                        edit(false)
+                    }
+                }
+                LaunchedEffect(Unit) {
+                    // Wait briefly for WindowManager to drop FLAG_NOT_FOCUSABLE before requesting IME on HyperOS 2.
+                    delay(110)
+                    runCatching { requester.requestFocus() }
+                    keyboard?.show()
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         draft,
                         { draft = it.take(1000) },
                         Modifier.weight(1f).focusRequester(requester),
-                        placeholder = { Text(tr("Ask HOPE Live (Hindi / Hinglish / EN)", "HOPE Live에 지시")) },
-                        maxLines = 3,
+                        placeholder = { Text(tr("Type to HOPE (Hindi / Hinglish / EN)", "HOPE에 입력")) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { sendTyped() }),
                     )
                     IconBtn(
                         PuIcons.Send,
                         tr("Send", "보내기"),
-                        {
-                            if (panel.instructions.trySend(draft.trim()).isSuccess) {
-                                draft = ""
-                                edit(false)
-                            }
-                        },
+                        { sendTyped() },
                         enabled = draft.isNotBlank(),
                     )
                 }

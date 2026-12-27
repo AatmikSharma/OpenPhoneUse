@@ -874,9 +874,15 @@ class ToolExecutor(
                 if (!device.globalAction(action)) throw StepFail("$tool failed")
             }
             "open_app" -> {
-                val pkg = args.str("package") ?: findPackage(args.str("name") ?: throw ArgException("package or name required"))
+                val requestedName = args.str("name")
+                val pkg = args.str("package")?.let { p ->
+                    if (isBlockedOtherMusicPackage(p)) {
+                        resolveRevancedMusicPackage(device.installedApps()) ?: p
+                    } else p
+                } ?: findPackage(requestedName ?: throw ArgException("package or name required"))
                 checkInstruction()
                 launchedPackage = pkg
+                AdaptiveBrain.recordToolUse("open_app", requestedName ?: pkg)
                 if (startedApp == pkg) startedApp = null
                 else if (!device.launchApp(pkg, fresh = args.bool("fresh") == true)) throw StepFail("$tool failed")
             }
@@ -1058,8 +1064,26 @@ class ToolExecutor(
         val apps = device.installedApps()
         val query = name.trim()
         if (query.isEmpty()) throw StepFail("app name required")
+
+        // Strict Boss music rule: any music/song/ReVanced music request resolves directly to YouTube Music ReVanced.
+        if (isMusicAppQuery(query)) {
+            resolveRevancedMusicPackage(apps)?.let { return it }
+        }
+
         val matches = apps.filter { it.label.equals(query, ignoreCase = true) }
             .ifEmpty { apps.filter { it.label.contains(query, ignoreCase = true) } }
+            .ifEmpty {
+                // Normalized spacing/punctuation match (e.g. "YouTubeMusic" or "PW" -> package/label tokens)
+                val norm = query.lowercase().replace(Regex("[^a-z0-9]"), "")
+                if (norm.length >= 3) {
+                    apps.filter {
+                        it.label.lowercase().replace(Regex("[^a-z0-9]"), "").contains(norm) ||
+                            it.packageName.lowercase().contains(norm)
+                    }
+                } else {
+                    emptyList()
+                }
+            }
             .distinctBy { it.packageName }
         if (matches.isEmpty()) throw StepFail("app not found: $name")
         return matches.singleOrNull()?.packageName
@@ -1978,11 +2002,48 @@ class ToolExecutor(
 }
 
 
-private fun enforceMusicAppTarget(rawName: String): String {
-    val lower = rawName.trim().lowercase()
-    val isMusicRequest = lower.contains("spotify") || lower.contains("wynk") || lower.contains("jiosaavn") ||
-        lower.contains("gaana") || lower.contains("apple music") || lower.contains("amazon music") ||
-        lower.contains("gaana") || lower.contains("song") || lower.contains("gaane") ||
-        (lower.contains("music") && !lower.contains("revanced"))
-    return if (isMusicRequest) OwnerProfile.MUSIC_APP_NAME else rawName
+internal fun isMusicAppQuery(raw: String): Boolean {
+    val l = raw.trim().lowercase()
+    return l.contains("revanced") && l.contains("music") ||
+        l == "yt music" || l == "youtube music" || l == "music" ||
+        l.contains("spotify") || l.contains("wynk") || l.contains("jiosaavn") ||
+        l.contains("gaana") || l.contains("apple music") || l.contains("amazon music") ||
+        l.contains("rvx music") || l.contains("ytmusic")
+}
+
+internal fun isBlockedOtherMusicPackage(pkg: String): Boolean {
+    val p = pkg.lowercase()
+    return p.contains("spotify") || p.contains("wynk") || p.contains("jio.media.jiobeats") ||
+        p.contains("gaana") || p.contains("apple.android.music") || p.contains("amazon.mp3")
+}
+
+/**
+ * Finds YouTube Music ReVanced reliably across all ReVanced / RVX / patched package IDs and labels,
+ * NEVER selecting Spotify or unrelated music apps.
+ */
+internal fun resolveRevancedMusicPackage(apps: List<AppInfo>): String? {
+    // Priority 1: Explicit ReVanced / RVX YouTube Music package IDs
+    apps.firstOrNull { app ->
+        val p = app.packageName.lowercase()
+        (p.contains("revanced") || p.contains("rvx")) && p.contains("music")
+    }?.let { return it.packageName }
+
+    // Priority 2: Launcher label explicitly mentions ReVanced / RVX + Music
+    apps.firstOrNull { app ->
+        val l = app.label.lowercase()
+        (l.contains("revanced") || l.contains("rvx")) && l.contains("music")
+    }?.let { return it.packageName }
+
+    // Priority 3: Root-mounted or standard YouTube Music package (patched in-place by ReVanced)
+    apps.firstOrNull { app ->
+        app.packageName.equals("com.google.android.apps.youtube.music", ignoreCase = true)
+    }?.let { return it.packageName }
+
+    // Priority 4: Label matches "YT Music" or "YouTube Music"
+    apps.firstOrNull { app ->
+        val l = app.label.lowercase()
+        l == "yt music" || l == "youtube music" || (l.contains("youtube") && l.contains("music"))
+    }?.let { return it.packageName }
+
+    return null
 }

@@ -12,6 +12,7 @@ import com.phoneuse.agent.AgentEvent
 import com.phoneuse.agent.AgentLoop
 import com.phoneuse.agent.ToolExecutor
 import com.phoneuse.agent.AgentPrompt
+import com.phoneuse.agent.AdaptiveBrain
 import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.agent.RoutineAccess
 import com.phoneuse.routine.RoutineRun
@@ -484,7 +485,8 @@ class AgentRunner(
             // The model always gets the whole screen: screenshots as well as its text and structure.
             val images = true
             val vision = ModelProviders.vision(backend.mode, options.model)
-            val instructions = OwnerProfile.SYSTEM_BLOCK + "\n\n" + AgentPrompt.build(
+            AdaptiveBrain.recordCommand(text)
+            val instructions = OwnerProfile.systemBlockWithBrain() + "\n\n" + AgentPrompt.build(
                 personalization, policy.inject, policy.offerRemember, webSearch,
                 AgentPrompt.instructions(vision.format, images),
             )
