@@ -93,7 +93,7 @@ class LiveService : Service() {
             access === PhoneUseAccessibilityService.instance && overlay === access.overlay && !overlay.isClosed
         check(available() && access.isConnectionLive())
         overlay.showLive(panel) { job?.cancel() }
-        panel.instructions.trySend(OwnerProfile.greetingOnOpen())
+        panel.instructions.trySend(OwnerProfile.liveGreetingLine())
         try {
             val settings = AppGraph.settings
             val key = settings.providerKey(AuthMode.GEMINI).first()

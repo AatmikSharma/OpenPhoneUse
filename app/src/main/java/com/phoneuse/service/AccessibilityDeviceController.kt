@@ -821,8 +821,8 @@ class AccessibilityDeviceController(
         /** How far up from the named element a clickable parent is looked for (a label inside a list row). */
         const val CLICK_PARENT_DEPTH = 3
         const val TAP_MS = 12L
-        const val APP_WINDOW_WAIT_MS = 650L
-        const val APP_WINDOW_POLL_MS = 18L
+        const val APP_WINDOW_WAIT_MS = 600L
+        const val APP_WINDOW_POLL_MS = 16L
 
         /** How long a window with nothing in it is waited for (a page not laid out yet). */
         const val BLANK_WAIT_MS = 1000L

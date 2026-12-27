@@ -123,6 +123,10 @@ internal fun LiveCall.validate(control: Boolean, width: Int, height: Int): LiveS
         }
         "back" -> LiveStep(call("press_key") { put("key", "back") }, Proposal(tr("Go back?", "뒤로 갈까요?"), null), "none")
         "home" -> LiveStep(call("press_key") { put("key", "home") }, Proposal(tr("Go to Home?", "홈으로 갈까요?"), null), "none")
+        "batch" -> {
+            val actions = args["actions"] ?: return null
+            LiveStep(InputItem.FunctionCall(id, "batch", buildJsonObject { put("actions", actions); put("risk", risk) }.toString()), Proposal(tr("Run quick steps?", "빠른 작업 실행할까요?"), null, risky = risky), risk)
+        }
         else -> null
     }
 }

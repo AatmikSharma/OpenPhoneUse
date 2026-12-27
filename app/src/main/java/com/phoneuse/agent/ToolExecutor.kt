@@ -1165,7 +1165,7 @@ class ToolExecutor(
      */
     private fun checkPoint(x: Int, y: Int, seen: CompressedScreen, now: CompressedScreen, harmless: Boolean) {
         if (lastRead?.tree?.ownAppInFront == true) {
-            throw StepFail("HOPE's own screen is in front and is not operated; open the app you need")
+            throw StepFail("OpenPhoneUse's own screen is in front and is not operated; open the app you need")
         }
         if (!sameView(seen, now) || !samePoint(x, y, seen, now, harmless)) throw StaleTarget(now)
         // A PIN or password typed key by key on the keyboard is still typing a secret.
@@ -1982,6 +1982,7 @@ private fun enforceMusicAppTarget(rawName: String): String {
     val lower = rawName.trim().lowercase()
     val isMusicRequest = lower.contains("spotify") || lower.contains("wynk") || lower.contains("jiosaavn") ||
         lower.contains("gaana") || lower.contains("apple music") || lower.contains("amazon music") ||
+        lower.contains("gaana") || lower.contains("song") || lower.contains("gaane") ||
         (lower.contains("music") && !lower.contains("revanced"))
-    return if (isMusicRequest) "YouTube Music ReVanced" else rawName
+    return if (isMusicRequest) OwnerProfile.MUSIC_APP_NAME else rawName
 }
