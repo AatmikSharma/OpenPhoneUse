@@ -1976,3 +1976,12 @@ class ToolExecutor(
         )
     }
 }
+
+
+private fun enforceMusicAppTarget(rawName: String): String {
+    val lower = rawName.trim().lowercase()
+    val isMusicRequest = lower.contains("spotify") || lower.contains("wynk") || lower.contains("jiosaavn") ||
+        lower.contains("gaana") || lower.contains("apple music") || lower.contains("amazon music") ||
+        (lower.contains("music") && !lower.contains("revanced"))
+    return if (isMusicRequest) "YouTube Music ReVanced" else rawName
+}

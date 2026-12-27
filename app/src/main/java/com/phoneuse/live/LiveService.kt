@@ -44,16 +44,16 @@ class LiveService : Service() {
         if (intent?.action == STOP) {
             job?.cancel()
             stopSelf()
-            return START_NOT_STICKY
+            return START_STICKY
         }
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val foreground = ForegroundStart.start(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, allowed = mic)
-        if (job != null) return START_NOT_STICKY
+        if (job != null) return START_STICKY
         if (!foreground) {
             toast(if (mic) tr("HOPE Live couldn't start", "HOPE Live를 시작하지 못했어요") else tr("Allow microphone access for Live", "Live에 마이크 권한이 필요해요"))
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
-            return START_NOT_STICKY
+            return START_STICKY
         }
         val control = intent?.getBooleanExtra(CONTROL, false) == true
         val handsFree = control && intent?.getBooleanExtra(HANDS_FREE, false) == true
@@ -80,7 +80,7 @@ class LiveService : Service() {
             job = live
             live.start()
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private suspend fun session(panel: LivePanel) = coroutineScope {
@@ -182,7 +182,7 @@ class LiveService : Service() {
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
-    override fun onTaskRemoved(rootIntent: Intent?) { job?.cancel() }
+    override fun onTaskRemoved(rootIntent: Intent?) = Unit
 
     override fun onDestroy() {
         scope.cancel()

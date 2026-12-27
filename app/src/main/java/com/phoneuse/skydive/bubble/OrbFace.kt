@@ -1,8 +1,5 @@
 package com.phoneuse.skydive.bubble
 
-import android.graphics.RuntimeShader
-import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -23,34 +20,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.phoneuse.ui.glass.LiquidGlassShaders
 import com.phoneuse.ui.glass.LiquidSpring
 import com.phoneuse.ui.glass.OrbDeformation
-import com.phoneuse.ui.theme.BuddyMood
-import com.phoneuse.ui.theme.BuddyTone
-import com.phoneuse.ui.theme.buddyFrame
-import com.phoneuse.ui.theme.drawBuddy
-import com.phoneuse.ui.theme.floating
 import com.phoneuse.ui.theme.pu
-import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * HOPE's Liquid Glass floating orb:
- * - On Android 13+ (API 33+): renders live AGSL optical caustics, chromatic Fresnel rim,
- *   and voice-driven surface waves (closest safe effect over other apps where SurfaceFlinger
- *   forbids reading raw pixels behind an overlay window).
- * - Below Android 13: layered translucent frosted glass + directional specular rim fallback.
- * - Integrates 120Hz Hooke's-law spring squash/stretch deformation from drag velocity and press.
+ * HOPE's structured dot-matrix glass orb: many small dots arranged in a crisp sphere
+ * that pulse and ripple smoothly when thinking or speaking.
  */
 @Composable
 internal fun OrbFace(
@@ -63,119 +47,93 @@ internal fun OrbFace(
 ) {
     val c = pu
     val working = state.running && state.busy
-    val mood = when {
-        asking -> BuddyMood.ASKING
-        state.voice -> BuddyMood.LISTENING
-        working -> BuddyMood.WORKING
-        else -> BuddyMood.IDLE
-    }
-    val activeMode = when {
-        asking -> 3f
-        working -> 2f
-        state.voice -> 1f
-        else -> 0f
-    }
+    val active = state.voice || working || asking
 
-    var time by remember { mutableLongStateOf(0L) }
+    var timeMs by remember { mutableLongStateOf(0L) }
     var loud by remember { mutableFloatStateOf(0f) }
-    var lids by remember { mutableFloatStateOf(1f) }
-    if (state.voice || working || asking) {
-        LaunchedEffect(state.voice, working, asking) {
-            while (true) withFrameMillis {
-                time = it
-                val now = if (state.voice) level() else 0f
-                loud = if (now > loud) now else loud + (now - loud) * 0.14f
-            }
-        }
-    } else {
-        LaunchedEffect(Unit) {
-            loud = 0f
-            while (true) {
-                delay(BLINK_EVERY_MS)
-                val start = withFrameMillis { it }
-                do {
-                    val t = (withFrameMillis { it } - start) / BLINK_MS
-                    lids = if (t >= 1f) 1f else kotlin.math.abs(2f * t - 1f).coerceAtLeast(0.06f)
-                } while (t < 1f)
+
+    LaunchedEffect(active) {
+        val start = withFrameMillis { it }
+        while (true) {
+            withFrameMillis { now ->
+                timeMs = now - start
+                val raw = if (state.voice) level().coerceIn(0f, 1f) else 0f
+                loud = if (raw > loud) raw else loud + (raw - loud) * 0.16f
             }
         }
     }
 
-    val voiceSwell = 1f + loud * 0.08f
-    val animScaleX by animateFloatAsState(deformation.scaleX * voiceSwell, LiquidSpring.bouncy(), label = "orbSx")
-    val animScaleY by animateFloatAsState(deformation.scaleY * voiceSwell, LiquidSpring.bouncy(), label = "orbSy")
-    val animTilt by animateFloatAsState(deformation.tiltDeg, LiquidSpring.press(), label = "orbTilt")
-
-    val useApi33Orb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-
-    val rimBrush = remember(c.dark) {
-        Brush.linearGradient(
-            if (c.dark) {
-                listOf(Color.White.copy(alpha = 0.55f), Color(0xFF7CA7FF).copy(alpha = 0.25f), Color.White.copy(alpha = 0.35f))
-            } else {
-                listOf(Color.White.copy(alpha = 0.95f), Color(0xFF9EB5E5).copy(alpha = 0.45f), Color.White.copy(alpha = 0.75f))
-            },
-        )
-    }
+    val sx by animateFloatAsState(deformation.scaleX, LiquidSpring.bouncy(), label = "orbDotSx")
+    val sy by animateFloatAsState(deformation.scaleY, LiquidSpring.bouncy(), label = "orbDotSy")
+    val dots = remember { buildSphereDots(rings = 9, perRingMax = 18) }
 
     Box(
         modifier
             .graphicsLayer {
-                scaleX = animScaleX
-                scaleY = animScaleY
-                rotationZ = animTilt
+                scaleX = sx
+                scaleY = sy
+                rotationZ = deformation.tiltDeg * 0.5f
             }
             .size(size)
-            .floating(CircleShape, strong = true)
             .clip(CircleShape)
             .background(
                 Brush.radialGradient(
-                    if (c.dark) listOf(Color(0xD82A3042), Color(0xC8141822))
-                    else listOf(Color(0xEEFFFFFF), Color(0xD2E6EEFC)),
+                    if (c.dark) listOf(Color(0xE81C2436), Color(0xF20B0E14))
+                    else listOf(Color(0xF6FFFFFF), Color(0xEAE6EEF9)),
                 ),
             )
-            .border(1.25.dp, rimBrush, CircleShape),
+            .border(1.1.dp, Color.White.copy(alpha = if (c.dark) 0.36f else 0.85f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        if (useApi33Orb && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Api33LiquidOrbCanvas(time, loud, activeMode, c.dark)
-        }
         Canvas(Modifier.fillMaxSize()) {
-            if (state.voice) {
-                val breath = 0.5f + 0.5f * sin(time / 420.0).toFloat()
-                val w = (2.2f + 4.0f * loud).dp.toPx()
-                drawCircle(
-                    Color(0xFF3CE3D6).copy(alpha = (0.45f + 0.48f * maxOf(loud, breath * 0.4f)).coerceAtMost(1f)),
-                    this.size.minDimension / 2 - w / 2,
-                    style = Stroke(w),
-                )
-            } else if (working) {
-                val w = 3.dp.toPx()
-                val box = Size(this.size.width - w, this.size.height - w)
-                drawArc(c.accentSoft.copy(alpha = 0.4f), 0f, 360f, false, Offset(w / 2, w / 2), box, style = Stroke(w))
-                drawArc(Color(0xFF5D9CFF), time / 2.6f % 360f, 105f, false, Offset(w / 2, w / 2), box, style = Stroke(w, cap = StrokeCap.Round))
+            val radius = this.size.minDimension * 0.42f
+            val center = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
+            val t = timeMs / 1000f
+
+            for (dot in dots) {
+                val latPhase = dot.lat * 3.2f
+                val wave = when {
+                    asking -> 0.5f + 0.5f * sin(t * 4.5f - latPhase)
+                    state.voice -> 0.5f + 0.5f * sin(t * 7.0f - dot.lon * 2.0f) * (0.35f + loud * 1.4f)
+                    working -> 0.5f + 0.5f * cos(t * 5.2f - latPhase - dot.lon)
+                    else -> 0.5f + 0.5f * sin(t * 1.6f + latPhase) * 0.25f
+                }.coerceIn(0f, 1f)
+
+                val radialBreath = if (active) 1f + (wave - 0.5f) * (0.07f + loud * 0.14f) else 1f
+                val px = center.x + dot.x * radius * radialBreath
+                val py = center.y + dot.y * radius * radialBreath
+
+                val depthScale = (0.55f + 0.45f * dot.z).coerceIn(0.45f, 1.15f)
+                val dotRadius = (1.6f + wave * (if (active) 2.2f else 0.8f)) * depthScale
+
+                val baseColor = when {
+                    asking -> Color(0xFFFFB56B)
+                    working -> Color(0xFF67A8FF)
+                    state.voice -> Color(0xFF47E5D4)
+                    c.dark -> Color(0xFFD6E4FF)
+                    else -> Color(0xFF1E293B)
+                }
+                val alpha = ((0.28f + 0.68f * wave) * depthScale).coerceIn(0.18f, 0.98f)
+                drawCircle(color = baseColor.copy(alpha = alpha), radius = dotRadius, center = Offset(px, py))
             }
-        }
-        Canvas(Modifier.size(size * 0.62f)) {
-            val sway = if (working) sin(time / 280.0).toFloat() else 0f
-            drawBuddy(buddyFrame(mood, lids, sway, loud), BuddyTone.SKY)
         }
     }
 }
 
-private const val BLINK_EVERY_MS = 6_500L
-private const val BLINK_MS = 190f
+private data class SphereDot(val x: Float, val y: Float, val z: Float, val lat: Float, val lon: Float)
 
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
-@Composable
-private fun Api33LiquidOrbCanvas(time: Long, loud: Float, activeMode: Float, dark: Boolean) {
-    val shader = remember { runCatching { RuntimeShader(LiquidGlassShaders.LIQUID_ORB_AGSL) }.getOrNull() } ?: return
-    Canvas(Modifier.fillMaxSize()) {
-        shader.setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
-        shader.setFloatUniform("time", (time % 600_000L) / 1000f)
-        shader.setFloatUniform("voiceLevel", loud)
-        shader.setFloatUniform("activeMode", activeMode)
-        shader.setFloatUniform("isDark", if (dark) 1f else 0f)
-        drawCircle(brush = ShaderBrush(shader))
+private fun buildSphereDots(rings: Int, perRingMax: Int): List<SphereDot> {
+    val result = ArrayList<SphereDot>(rings * perRingMax)
+    for (r in 1 until rings) {
+        val v = r.toFloat() / rings.toFloat()
+        val phi = (v * PI).toFloat()
+        val sinPhi = sin(phi)
+        val cosPhi = cos(phi)
+        val count = (perRingMax * sinPhi).toInt().coerceAtLeast(4)
+        for (i in 0 until count) {
+            val theta = (2.0 * PI * i.toDouble() / count.toDouble()).toFloat()
+            result.add(SphereDot(sinPhi * cos(theta), cosPhi, sinPhi * sin(theta), phi, theta))
+        }
     }
+    return result
 }

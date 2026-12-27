@@ -1,8 +1,6 @@
 package com.phoneuse.ui.glass
 
-import android.os.Build
 import android.view.WindowManager
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -25,11 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.phoneuse.ui.theme.pu
 
 /**
- * Applies HOPE's Liquid Glass material:
- * - Translucent satin frosted glass fill (~30% sheen, crisp contrast in Light & Dark modes).
- * - Directional top-left Fresnel specular highlight rim + soft bottom bounce rim.
- * - Intentionally does NOT apply an AGSL RenderEffect over child text/icons, so every label,
- *   button, composer field, and tab stays razor-sharp on Xiaomi Pad 6 / HyperOS 2.
+ * HOPE Liquid Glass surface: crisp translucency, specular rim, and zero background blur.
  */
 @Composable
 fun Modifier.liquidGlass(
@@ -41,95 +35,49 @@ fun Modifier.liquidGlass(
 ): Modifier {
     val c = pu
     val dark = c.dark
-
     val baseFill = tint ?: if (dark) {
-        if (elevated) Color(0xE01E202B) else Color(0xCC1A1C26)
+        if (elevated) Color(0xE6181C26) else Color(0xD4141822)
     } else {
-        if (elevated) Color(0xEBFFFFFF) else Color(0xDCFFFFFF)
+        if (elevated) Color(0xF0FFFFFF) else Color(0xE2FFFFFF)
     }
-
     val sheenBrush = remember(dark, elevated) {
         if (dark) {
             Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = if (elevated) 0.12f else 0.08f),
-                    Color.White.copy(alpha = 0.02f),
-                    Color(0xFF9EB8FF).copy(alpha = 0.05f),
-                ),
+                listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.02f), Color(0xFF7CC8FF).copy(alpha = 0.07f)),
             )
         } else {
             Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = if (elevated) 0.55f else 0.42f),
-                    Color.White.copy(alpha = 0.12f),
-                    Color(0xFFDCE6FF).copy(alpha = 0.18f),
-                ),
+                listOf(Color.White.copy(alpha = 0.65f), Color.White.copy(alpha = 0.15f), Color(0xFFD6E6FF).copy(alpha = 0.22f)),
             )
         }
     }
-
     val rimBrush = remember(dark, elevated) {
         if (dark) {
             Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = if (elevated) 0.34f else 0.22f),
-                    Color.White.copy(alpha = 0.07f),
-                    Color(0xFF9BB8FF).copy(alpha = if (elevated) 0.24f else 0.14f),
-                ),
+                listOf(Color.White.copy(alpha = 0.42f), Color(0xFF66B2FF).copy(alpha = 0.16f), Color.White.copy(alpha = 0.24f)),
             )
         } else {
             Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.92f),
-                    Color(0xFFBAC6DC).copy(alpha = 0.40f),
-                    Color.White.copy(alpha = 0.70f),
-                ),
+                listOf(Color.White.copy(alpha = 0.96f), Color(0xFFB5C7E6).copy(alpha = 0.45f), Color.White.copy(alpha = 0.78f)),
             )
         }
     }
-
-    val shadowMod = if (dark) {
-        Modifier.dropShadow(
-            shape,
-            Shadow(
-                radius = if (elevated) 22.dp else 12.dp,
-                color = Color.Black.copy(alpha = if (elevated) 0.40f else 0.24f),
-                offset = DpOffset(0.dp, if (elevated) 8.dp else 3.dp),
-            ),
-        )
-    } else {
-        Modifier
-            .dropShadow(
-                shape,
-                Shadow(
-                    radius = if (elevated) 24.dp else 14.dp,
-                    color = Color(0xFF1A243B).copy(alpha = if (elevated) 0.13f else 0.08f),
-                    offset = DpOffset(0.dp, if (elevated) 8.dp else 4.dp),
-                ),
-            )
-            .dropShadow(
-                shape,
-                Shadow(
-                    radius = 3.dp,
-                    color = Color(0xFF1A243B).copy(alpha = 0.05f),
-                    offset = DpOffset(0.dp, 1.dp),
-                ),
-            )
-    }
-
+    val shadowMod = Modifier.dropShadow(
+        shape,
+        Shadow(
+            radius = if (elevated) 20.dp else 10.dp,
+            color = (if (dark) Color.Black else Color(0xFF162038)).copy(alpha = if (elevated) 0.28f else 0.11f),
+            offset = DpOffset(0.dp, if (elevated) 6.dp else 2.dp),
+        ),
+    )
     return this
         .then(shadowMod)
         .clip(shape)
         .background(baseFill)
         .background(sheenBrush)
-        .border(width = if (elevated) 1.15.dp else 1.dp, brush = rimBrush, shape = shape)
+        .border(if (elevated) 1.2.dp else 1.dp, rimBrush, shape)
 }
 
-/**
- * Full-screen atmospheric backdrop inside MainActivity.
- * Uses GPU-safe layered radial and linear gradients instead of a full-screen AGSL RuntimeShader
- * so HyperOS 2 / Adreno always renders crisp content above it with zero blank-white frames.
- */
 @Composable
 fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
     val c = pu
@@ -139,67 +87,27 @@ fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = if (dark) {
-                        listOf(Color(0xFF0E1017), Color(0xFF121622), Color(0xFF0D0F15))
-                    } else {
-                        listOf(Color(0xFFF3F6FC), Color(0xFFEFF3FA), Color(0xFFE8EEF8))
-                    },
+                    if (dark) listOf(Color(0xFF0B0E14), Color(0xFF101521), Color(0xFF0A0D12))
+                    else listOf(Color(0xFFF5F8FD), Color(0xFFEEF3FA), Color(0xFFE7EFFA)),
                 ),
             )
             .drawBehind {
-                val glowA = if (dark) Color(0xFF1E3258).copy(alpha = 0.45f) else Color(0xFFBFD4FF).copy(alpha = 0.48f)
-                val glowB = if (dark) Color(0xFF332152).copy(alpha = 0.36f) else Color(0xFFD9CCFF).copy(alpha = 0.42f)
-                val glowC = if (dark) Color(0xFF134147).copy(alpha = 0.28f) else Color(0xFFBFECE8).copy(alpha = 0.35f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(glowA, Color.Transparent),
-                        center = Offset(size.width * 0.18f, size.height * 0.16f),
-                        radius = size.maxDimension * 0.62f,
-                    ),
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(glowB, Color.Transparent),
-                        center = Offset(size.width * 0.86f, size.height * 0.80f),
-                        radius = size.maxDimension * 0.62f,
-                    ),
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(glowC, Color.Transparent),
-                        center = Offset(size.width * 0.52f, size.height * 0.44f),
-                        radius = size.maxDimension * 0.52f,
-                    ),
-                )
+                val a = if (dark) Color(0xFF1B355E).copy(alpha = 0.40f) else Color(0xFFC3D8FF).copy(alpha = 0.42f)
+                val b = if (dark) Color(0xFF143C4A).copy(alpha = 0.30f) else Color(0xFFC8EFEA).copy(alpha = 0.34f)
+                drawCircle(Brush.radialGradient(listOf(a, Color.Transparent), Offset(size.width * 0.2f, size.height * 0.18f), size.maxDimension * 0.6f))
+                drawCircle(Brush.radialGradient(listOf(b, Color.Transparent), Offset(size.width * 0.85f, size.height * 0.82f), size.maxDimension * 0.6f))
             },
     )
 }
 
-/**
- * Hardware cross-window frosted blur helper for TYPE_ACCESSIBILITY_OVERLAY windows.
- * Strictly gated by WindowManager.isCrossWindowBlurEnabled on API 31+ so HyperOS/MIUI
- * degrades cleanly without visual glitches.
- */
+/** Blur is intentionally disabled across all windows per owner requirement. */
 object WindowGlassHelper {
     fun applyCrossWindowBlur(
         wm: WindowManager,
         params: WindowManager.LayoutParams,
-        blurRadiusPx: Int = 34,
+        @Suppress("UNUSED_PARAMETER") blurRadiusPx: Int = 0,
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            applyApi31Blur(wm, params, blurRadiusPx)
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.S)
-    private fun applyApi31Blur(wm: WindowManager, params: WindowManager.LayoutParams, blurRadiusPx: Int) {
-        val enabled = runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
-        if (enabled) {
-            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-            params.blurBehindRadius = blurRadiusPx
-        } else {
-            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-            params.blurBehindRadius = 0
-        }
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+        params.blurBehindRadius = 0
     }
 }

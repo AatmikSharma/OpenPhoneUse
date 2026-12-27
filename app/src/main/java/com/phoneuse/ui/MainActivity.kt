@@ -80,6 +80,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.agent.Personalization
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.ModelProviders
@@ -152,6 +153,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
+        if (savedInstanceState == null) Toast.makeText(this, OwnerProfile.greetingOnOpen(), Toast.LENGTH_SHORT).show()
         super.onCreate(savedInstanceState)
         PlanSignIn.attach(this)
         if (savedInstanceState == null) openRequest = conversationOf(intent)
