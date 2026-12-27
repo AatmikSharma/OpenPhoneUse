@@ -29,24 +29,27 @@ data class StepTimings(
     val launchFrame: Boolean = false,
 ) {
     /** One line, e.g. `step=3 model=2140ms ttfb=310ms out=1650ms in=8123tok/23000ch | tap 820ms settle=410ms(quiet) read=95ms screen=3412ch`. */
-    fun format(): String = buildString {
-        append("step=").append(step).append(" model=").append(modelMs).append("ms")
-        firstByteMs?.let { append(" ttfb=").append(it).append("ms") }
-        firstOutputMs?.let { append(" out=").append(it).append("ms") }
-        transport?.let { append(" transport=").append(it) }
-        launchOverlapMs?.let { append(" launch_overlap=").append(it).append("ms") }
-        if (launchFrame) append(" launch_frame=verified")
-        if (restarts > 0) append(" restarts=").append(restarts)
-        append(" in=")
-        inputTokens?.let { append(it).append("tok/") }
-        append(inputChars).append("ch")
-        if (tools.isNotEmpty()) {
-            append(" | ").append(tools.joinToString("+")).append(' ').append(toolMs).append("ms")
-            append(" settle=").append(settleMs).append("ms")
-            settle?.let { append('(').append(it).append(')') }
-            append(" read=").append(readMs).append("ms")
-            if (shotMs > 0) append(" shot=").append(shotMs).append("ms")
-            append(" screen=").append(screenChars).append("ch")
+    fun format(): String {
+        StepProfiler.recordIfAttached(this)
+        return buildString {
+            append("step=").append(step).append(" model=").append(modelMs).append("ms")
+            firstByteMs?.let { append(" ttfb=").append(it).append("ms") }
+            firstOutputMs?.let { append(" out=").append(it).append("ms") }
+            transport?.let { append(" transport=").append(it) }
+            launchOverlapMs?.let { append(" launch_overlap=").append(it).append("ms") }
+            if (launchFrame) append(" launch_frame=verified")
+            if (restarts > 0) append(" restarts=").append(restarts)
+            append(" in=")
+            inputTokens?.let { append(it).append("tok/") }
+            append(inputChars).append("ch")
+            if (tools.isNotEmpty()) {
+                append(" | ").append(tools.joinToString("+")).append(' ').append(toolMs).append("ms")
+                append(" settle=").append(settleMs).append("ms")
+                settle?.let { append('(').append(it).append(')') }
+                append(" read=").append(readMs).append("ms")
+                if (shotMs > 0) append(" shot=").append(shotMs).append("ms")
+                append(" screen=").append(screenChars).append("ch")
+            }
         }
     }
 }
