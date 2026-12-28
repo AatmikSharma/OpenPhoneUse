@@ -14,9 +14,11 @@ import android.os.PowerManager
 import android.widget.Toast
 import com.phoneuse.R
 import com.phoneuse.agent.AdaptiveBrain
+import com.phoneuse.agent.HopeMemoryStore
 import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.AuthMode
+import com.phoneuse.chat.MessageRole
 import com.phoneuse.i18n.tr
 import com.phoneuse.phone.AndroidPhone
 import com.phoneuse.service.ForegroundStart
@@ -38,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Full-duplex HOPE Live service. Persists across app close until explicitly stopped. */
+/** Full-duplex HOPE Live service with unified cross-session memory & seamless session resumption. */
 class LiveService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
@@ -92,6 +94,28 @@ class LiveService : Service() {
         return START_STICKY
     }
 
+    private suspend fun loadCrossSessionContext(): Pair<String, List<String>> = withContext(Dispatchers.IO) {
+        val dbMemories = runCatching {
+            AppGraph.memories.references().first().map { it.text }.filter { it.isNotBlank() }
+        }.getOrDefault(emptyList())
+
+        val recentChatTurns = runCatching {
+            val convs = AppGraph.chats.conversations().first().take(3)
+            val lines = ArrayList<String>()
+            for (conv in convs) {
+                val msgs = AppGraph.chats.messages(conv.id).first().takeLast(4)
+                for (m in msgs) {
+                    val who = if (m.role == MessageRole.USER) "BOSS" else "HOPE"
+                    val body = m.text.replace(Regex("\\s+"), " ").trim().take(180)
+                    if (body.isNotBlank()) lines.add("[CHAT/$who] $body")
+                }
+            }
+            lines.takeLast(10)
+        }.getOrDefault(emptyList())
+
+        HopeMemoryStore.buildUnifiedContext(dbMemories, recentChatTurns) to dbMemories
+    }
+
     private suspend fun session(panel: LivePanel) = coroutineScope {
         val access = checkNotNull(PhoneUseAccessibilityService.instance)
         val overlay = checkNotNull(access.overlay)
@@ -105,6 +129,10 @@ class LiveService : Service() {
             val settings = AppGraph.settings
             val key = settings.providerKey(AuthMode.GEMINI).first()
             check(key.isNotBlank())
+
+            // Pre-warm installed apps cache in parallel for 0ms first open_app latency
+            launch(Dispatchers.IO) { runCatching { access.controller.installedApps() } }
+
             launch {
                 while (available()) delay(250)
                 job?.cancel()
@@ -113,6 +141,8 @@ class LiveService : Service() {
                 settings.providerKey(AuthMode.GEMINI).first { it != key }
                 job?.cancel()
             }
+
+            val (initialMemoryContext, cachedDbMemories) = loadCrossSessionContext()
             val phoneAccess = runCatching { AndroidPhone.access(applicationContext, AppGraph.http) }.getOrNull()
             val forceFrame = Channel<Unit>(Channel.CONFLATED)
             val screen = LiveScreen(
@@ -123,6 +153,7 @@ class LiveService : Service() {
                 appContext = applicationContext,
                 phone = phoneAccess,
                 onFrameDirty = { forceFrame.trySend(Unit) },
+                extraMemoriesProvider = { cachedDbMemories },
             )
             val audio = LiveAudio(applicationContext)
             launch {
@@ -134,61 +165,89 @@ class LiveService : Service() {
             }
             withContext(Dispatchers.Default) {
                 audio.withVoiceMode {
-                    connectLive(
-                        http = AppGraph.http,
-                        key = key,
-                        control = panel.control,
-                        handsFree = panel.handsFree,
-                        peer = object : LivePeer {
-                            override suspend fun stream(send: (String) -> Unit) = coroutineScope {
-                                // Immediate Boss greeting the instant Live connects
-                                send(LiveProtocol.text(OwnerProfile.liveGreetingPrompt()))
-                                launch {
-                                    panel.mic.collectLatest { enabled ->
-                                        if (enabled) {
-                                            audio.record(
-                                                onBargeIn = {
-                                                    panel.pointer.value = null
-                                                    screen.resetGoalState()
-                                                },
-                                                send = { send(LiveProtocol.media(it, false)) },
-                                            )
-                                        } else {
-                                            send(LiveProtocol.AUDIO_END)
+                    var resumeHandle: String? = null
+                    var attempt = 0
+                    while (isActive && available()) {
+                        val isResuming = resumeHandle != null
+                        val freshMemory = if (attempt == 0) initialMemoryContext else loadCrossSessionContext().first
+                        try {
+                            connectLive(
+                                http = AppGraph.http,
+                                key = key,
+                                control = panel.control,
+                                handsFree = panel.handsFree,
+                                memoryContext = freshMemory,
+                                resumptionHandle = resumeHandle,
+                                onResumptionHandle = { h -> resumeHandle = h },
+                                onTranscript = { role, text ->
+                                    HopeMemoryStore.recordTurn("LIVE", role, text)
+                                    if (role == "BOSS") AdaptiveBrain.recordCommand(text)
+                                },
+                                peer = object : LivePeer {
+                                    override suspend fun stream(send: (String) -> Unit) = coroutineScope {
+                                        if (!isResuming) {
+                                            send(LiveProtocol.text(OwnerProfile.liveGreetingPrompt()))
+                                        }
+                                        launch {
+                                            panel.mic.collectLatest { enabled ->
+                                                if (enabled) {
+                                                    audio.record(
+                                                        onBargeIn = {
+                                                            panel.pointer.value = null
+                                                            screen.resetGoalState()
+                                                        },
+                                                        send = { send(LiveProtocol.media(it, false)) },
+                                                    )
+                                                } else {
+                                                    send(LiveProtocol.AUDIO_END)
+                                                }
+                                            }
+                                        }
+                                        launch {
+                                            for (text in panel.instructions) {
+                                                AdaptiveBrain.recordCommand(text)
+                                                HopeMemoryStore.recordTurn("LIVE", "BOSS", text)
+                                                screen.resetGoalState()
+                                                send(LiveProtocol.text(text))
+                                            }
+                                        }
+                                        launch { audio.playback() }
+                                        while (isActive) {
+                                            val forced = forceFrame.tryReceive().isSuccess
+                                            screen.frame(onlyIfChanged = !forced) { send(LiveProtocol.media(it, true)) }
+                                            val rev = access.controller.screenRevision()
+                                            val wakeJob = launch { access.controller.awaitScreenChange(rev, 280L) }
+                                            withTimeoutOrNull(280L) {
+                                                if (forceFrame.tryReceive().isFailure) {
+                                                    wakeJob.join()
+                                                }
+                                            }
+                                            wakeJob.cancel()
                                         }
                                     }
-                                }
-                                launch {
-                                    for (text in panel.instructions) {
-                                        AdaptiveBrain.recordCommand(text)
+                                    override fun play(pcm: ByteArray) = audio.enqueue(pcm)
+                                    override fun interrupt() {
+                                        audio.interrupt()
+                                        panel.pointer.value = null
                                         screen.resetGoalState()
-                                        send(LiveProtocol.text(text))
                                     }
-                                }
-                                launch { audio.playback() }
-                                // Delta + instant post-action frame streaming
-                                while (isActive) {
-                                    val forced = forceFrame.tryReceive().isSuccess
-                                    screen.frame(onlyIfChanged = !forced) { send(LiveProtocol.media(it, true)) }
-                                    val rev = access.controller.screenRevision()
-                                    val wakeJob = launch { access.controller.awaitScreenChange(rev, 320L) }
-                                    withTimeoutOrNull(320L) {
-                                        if (forceFrame.tryReceive().isFailure) {
-                                            wakeJob.join()
-                                        }
-                                    }
-                                    wakeJob.cancel()
-                                }
+                                    override suspend fun perform(call: LiveCall) = screen.perform(call)
+                                },
+                            )
+                            break
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // Seamless session resumption recovery on ~10min timeout or brief drop
+                            if (resumeHandle != null && attempt < 3 && available()) {
+                                attempt++
+                                panel.status.value = tr("HOPE LIVE · RECONNECTING", "HOPE LIVE · 재연결 중")
+                                delay(400)
+                                continue
                             }
-                            override fun play(pcm: ByteArray) = audio.enqueue(pcm)
-                            override fun interrupt() {
-                                audio.interrupt()
-                                panel.pointer.value = null
-                                screen.resetGoalState()
-                            }
-                            override suspend fun perform(call: LiveCall) = screen.perform(call)
-                        },
-                    )
+                            throw e
+                        }
+                    }
                 }
             }
         } finally {
@@ -218,7 +277,6 @@ class LiveService : Service() {
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
-    /** Keep Live Mode alive even when Boss swipes away or closes HOPE from Recents. */
     override fun onTaskRemoved(rootIntent: Intent?) = Unit
 
     override fun onDestroy() {

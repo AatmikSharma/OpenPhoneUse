@@ -130,7 +130,13 @@ import com.phoneuse.ui.theme.PuTab
 import com.phoneuse.ui.theme.TabBar
 import com.phoneuse.ui.theme.isDark
 import com.phoneuse.ui.glass.LiquidGlassBackdrop
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.phoneuse.ui.glass.hudCorners
 import com.phoneuse.ui.glass.liquidGlass
+import com.phoneuse.ui.glass.liquidPress
+import com.phoneuse.ui.glass.sciFiSweep
+import com.phoneuse.ui.theme.PuMono
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.usage.UsageScreen
 import kotlinx.coroutines.CancellationException
@@ -756,27 +762,32 @@ private fun AppRoot(
                             .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp)
                             .width(96.dp)
                             .fillMaxHeight()
-                            .liquidGlass(shape = RoundedCornerShape(32.dp), cornerRadius = 32.dp, elevated = true, refract = true)
+                            .liquidGlass(shape = RoundedCornerShape(30.dp), cornerRadius = 30.dp, elevated = true)
+                            .hudCorners(length = 8.dp, strokeWidth = 1.dp)
+                            .sciFiSweep(durationMs = 5000)
                             .padding(vertical = 18.dp, horizontal = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
                             "HOPE",
-                            fontSize = 14.sp,
+                            fontFamily = PuMono,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.4.sp,
+                            letterSpacing = 2.0.sp,
                             color = c.text,
                         )
                         Spacer(Modifier.height(6.dp))
                         for (tab in navTabs) {
                             val on = tab.value == screen
+                            val tabSrc = remember(tab.value) { MutableInteractionSource() }
                             Column(
                                 Modifier
                                     .fillMaxWidth()
+                                    .liquidPress(tabSrc, intensity = 1.0f, cornerRadius = 22.dp)
                                     .clip(RoundedCornerShape(22.dp))
                                     .background(if (on) c.primary else Color.Transparent)
-                                    .clickable(role = Role.Tab) {
+                                    .clickable(tabSrc, LocalIndication.current, role = Role.Tab) {
                                         if (tab.value == Screen.MEMORY) openMemory(Screen.MEMORY) else screen = tab.value
                                     }
                                     .padding(vertical = 12.dp, horizontal = 4.dp),

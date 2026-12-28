@@ -8,10 +8,10 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * On-device self-learning intelligence for HOPE (exclusively for Boss / Aatmik Sharma).
- * Learns Boss's language mix (Hindi/Hinglish/English), pacing, apps by time of day,
- * action chains, verified per-task recipes, and missed-tap label corrections—and feeds
- * them back into both Chat and Live Mode so HOPE gets sharper after every task.
+ * On-device self-learning intelligence & Teach-by-Guiding Workflow Engine for HOPE.
+ * - Learns Boss's language mix, pacing, time-of-day apps, task recipes, and missed-tap corrections.
+ * - Records explicit step-by-step workflows when Boss guides HOPE to open/use any feature,
+ *   then replays them automatically on command next time.
  */
 object AdaptiveBrain {
     private const val STATE_FILE = "brain.tsv"
@@ -19,6 +19,7 @@ object AdaptiveBrain {
     private const val MAX_CHAINS = 40
     private const val MAX_RECIPES = 30
     private const val MAX_CORRECTIONS = 30
+    private const val MAX_WORKFLOWS = 30
 
     data class TaskRecipe(
         val app: String,
@@ -32,6 +33,20 @@ object AdaptiveBrain {
         val failedHint: String,
         val workingLabel: String,
         val hits: Int,
+    )
+
+    /** One executable step in a Boss-taught step-by-step workflow. */
+    data class WorkflowStep(
+        val tool: String,   // open_app, tap_target, type_in_field, scroll, press_key, open_uri, device_control
+        val target: String, // app name, visible label, direction, key, uri, or control action
+        val value: String = "", // typed text or control value
+    )
+
+    data class TaughtWorkflow(
+        val name: String,
+        val trigger: String,
+        val steps: List<WorkflowStep>,
+        val runs: Int,
     )
 
     private val lock = Any()
@@ -51,6 +66,14 @@ object AdaptiveBrain {
     private val preferences = ArrayList<String>()
     private val recipes = ArrayList<TaskRecipe>()
     private val corrections = ArrayList<TapCorrection>()
+    private val workflows = ArrayList<TaughtWorkflow>()
+
+    // Active step-by-step teaching recorder state
+    private var recordingName: String? = null
+    private val recordingSteps = ArrayList<WorkflowStep>()
+
+    private val _teachingWorkflow = MutableStateFlow<String?>(null)
+    val teachingWorkflow: StateFlow<String?> = _teachingWorkflow.asStateFlow()
 
     @Volatile
     private var lastActionTag: String? = null
@@ -76,6 +99,103 @@ object AdaptiveBrain {
             _version.value += 1
         }
     }
+
+    // ---- Teach-by-Guiding Step-by-Step Workflow Recorder ----
+
+    fun startTeaching(name: String): String = synchronized(lock) {
+        val cleanName = clean(name).take(60).ifBlank { "Custom Workflow ${workflows.size + 1}" }
+        recordingName = cleanName
+        recordingSteps.clear()
+        _teachingWorkflow.value = cleanName
+        cleanName
+    }
+
+    fun isTeaching(): Boolean = synchronized(lock) { recordingName != null }
+
+    fun recordGuidedStep(tool: String, target: String, value: String = "") {
+        synchronized(lock) {
+            if (recordingName == null) return
+            val step = WorkflowStep(
+                tool = clean(tool).take(32),
+                target = clean(target).take(100),
+                value = clean(value).take(120),
+            )
+            if (step.tool.isBlank()) return
+            // Avoid recording exact duplicate back-to-back step
+            if (recordingSteps.lastOrNull() != step && recordingSteps.size < 20) {
+                recordingSteps.add(step)
+            }
+        }
+    }
+
+    fun finishTeaching(overrideName: String? = null, triggerPhrase: String = ""): TaughtWorkflow? = synchronized(lock) {
+        val name = clean(overrideName?.takeIf { it.isNotBlank() } ?: recordingName ?: "").take(60)
+        val stepsCopy = recordingSteps.toList()
+        recordingName = null
+        recordingSteps.clear()
+        _teachingWorkflow.value = null
+        if (name.isBlank() || stepsCopy.isEmpty()) return null
+        val trigger = clean(triggerPhrase).take(100).ifBlank { name }
+        saveWorkflowLocked(name, trigger, stepsCopy)
+    }
+
+    /** Also allows saving an executable workflow automatically after any verified multi-step task. */
+    fun saveWorkflow(name: String, trigger: String, steps: List<WorkflowStep>): TaughtWorkflow? = synchronized(lock) {
+        val cName = clean(name).take(60)
+        if (cName.isBlank() || steps.isEmpty()) return null
+        saveWorkflowLocked(cName, clean(trigger).take(100).ifBlank { cName }, steps.take(20))
+    }
+
+    private fun saveWorkflowLocked(name: String, trigger: String, steps: List<WorkflowStep>): TaughtWorkflow {
+        val idx = workflows.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+        val prevRuns = if (idx >= 0) workflows.removeAt(idx).runs else 0
+        val wf = TaughtWorkflow(name, trigger, steps, prevRuns)
+        workflows.add(wf)
+        if (workflows.size > MAX_WORKFLOWS) {
+            workflows.subList(0, workflows.size - MAX_WORKFLOWS).clear()
+        }
+        saveLocked()
+        _version.value += 1
+        return wf
+    }
+
+    fun findWorkflow(query: String): TaughtWorkflow? = synchronized(lock) {
+        val q = clean(query).lowercase(Locale.US)
+        if (q.isBlank() || workflows.isEmpty()) return null
+        workflows.firstOrNull { it.name.equals(q, ignoreCase = true) || it.trigger.equals(q, ignoreCase = true) }?.let { return it }
+        workflows.firstOrNull { it.name.lowercase(Locale.US).contains(q) || q.contains(it.name.lowercase(Locale.US)) || it.trigger.lowercase(Locale.US).contains(q) }?.let { return it }
+        val tokens = q.split(Regex("[^a-z0-9\u0900-\u097F]+")).filter { it.length >= 2 }
+        if (tokens.isEmpty()) return null
+        workflows.maxByOrNull { wf ->
+            val hay = "${wf.name} ${wf.trigger}".lowercase(Locale.US)
+            tokens.count { it in hay }
+        }?.takeIf { wf ->
+            val hay = "${wf.name} ${wf.trigger}".lowercase(Locale.US)
+            tokens.count { it in hay } >= maxOf(1, tokens.size / 2)
+        }
+    }
+
+    fun markWorkflowRun(name: String) = synchronized(lock) {
+        val idx = workflows.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+        if (idx >= 0) {
+            val w = workflows[idx]
+            workflows[idx] = w.copy(runs = w.runs + 1)
+            saveLocked()
+            _version.value += 1
+        }
+    }
+
+    fun listWorkflowsText(): String = synchronized(lock) {
+        if (workflows.isEmpty()) return "No taught step-by-step workflows saved yet. Guide HOPE step by step after saying 'teach workflow' to save one."
+        workflows.joinToString("\n") { wf ->
+            val seq = wf.steps.joinToString(" -> ") { s ->
+                if (s.value.isNotBlank()) "${s.tool}(${s.target}: ${s.value})" else "${s.tool}(${s.target})"
+            }
+            "- ${wf.name} [trigger: ${wf.trigger}] (${wf.steps.size} steps, ran ${wf.runs}x): $seq"
+        }
+    }
+
+    // ---- Command, Tool, Recipe & Correction Tracking ----
 
     fun recordCommand(rawText: String) {
         if (!attached) return
@@ -138,7 +258,6 @@ object AdaptiveBrain {
         }
     }
 
-    /** Saves a verified task workflow so repeat commands succeed faster and accurately. */
     fun recordTaskRecipe(app: String, intent: String, steps: String): Boolean {
         val cApp = clean(app).take(50)
         val cIntent = clean(intent).take(80)
@@ -164,7 +283,6 @@ object AdaptiveBrain {
         return true
     }
 
-    /** Records a missed-tap -> working-label correction so HOPE does not repeat the same mis-tap. */
     fun recordMistakeCorrection(app: String, failedHint: String, workingLabel: String) {
         if (!attached) return
         val cApp = clean(app).take(50)
@@ -213,6 +331,10 @@ object AdaptiveBrain {
             preferences.clear()
             recipes.clear()
             corrections.clear()
+            workflows.clear()
+            recordingName = null
+            recordingSteps.clear()
+            _teachingWorkflow.value = null
             lastActionTag = null
             lastActionAtMs = 0L
             storageDir?.let { runCatching { File(it, STATE_FILE).delete() } }
@@ -221,20 +343,20 @@ object AdaptiveBrain {
     }
 
     fun badgeText(): String = synchronized(lock) {
-        "$totalCommands cmds · ${recipes.size} recipes · ${preferences.size} habits"
+        "${workflows.size} flows · ${recipes.size} recipes · ${HopeMemoryStore.compactCount()} mem"
     }
 
     fun compactHudStatus(): String = synchronized(lock) {
-        "${recipes.size} RECIPES · ${preferences.size} HABITS"
+        "${workflows.size} FLOWS · ${recipes.size} RECIPES · ${HopeMemoryStore.compactCount()} MEM"
     }
 
-    /** Compact prompt section injected into Chat & Live Mode so HOPE continuously adapts to Boss. */
     fun promptBlock(): String = synchronized(lock) {
-        if (totalCommands == 0 && appTimeCounts.isEmpty() && preferences.isEmpty() && recipes.isEmpty() && corrections.isEmpty()) {
-            return ""
-        }
+        if (totalCommands == 0 && appTimeCounts.isEmpty() && preferences.isEmpty() &&
+            recipes.isEmpty() && corrections.isEmpty() && workflows.isEmpty()
+        ) return ""
+
         val sb = StringBuilder()
-        sb.appendLine("Adaptive Playbook (Auto-learned from Boss):")
+        sb.appendLine("Adaptive Playbook & Taught Workflows (Auto-learned from Boss):")
 
         val langPref = when {
             hinglishCount >= englishCount && hinglishCount >= hindiCount && hinglishCount > 0 ->
@@ -248,7 +370,15 @@ object AdaptiveBrain {
         val avgWords = if (totalCommands > 0) (totalWords / totalCommands).toInt() else 0
         val pacing = if (avgWords in 1..8) "ultra-concise rapid commands (execute fast, skip fluff)"
         else "conversational & detailed when exploring"
-        sb.appendLine("- Learned style ($totalCommands interactions): $langPref; command pacing is $pacing.")
+        sb.appendLine("- Learned style ($totalCommands interactions): $langPref; pacing is $pacing.")
+
+        if (workflows.isNotEmpty()) {
+            sb.appendLine("- Taught Step-by-Step Workflows (call run_workflow(name) immediately when Boss asks for these):")
+            workflows.takeLast(12).forEach { wf ->
+                val seq = wf.steps.joinToString(" -> ") { "${it.tool}(${it.target})" }
+                sb.appendLine("  * '${wf.name}' (trigger: '${wf.trigger}'): $seq")
+            }
+        }
 
         val bucket = currentTimeBucket()
         val topNow = appTimeCounts.entries
@@ -261,7 +391,7 @@ object AdaptiveBrain {
         }
 
         if (recipes.isNotEmpty()) {
-            sb.appendLine("- Proven task recipes (reuse these exact working steps):")
+            sb.appendLine("- Proven task recipes:")
             recipes.sortedByDescending { it.hits }.take(6).forEach { r ->
                 val appTag = if (r.app.isNotBlank()) "[${r.app}] " else ""
                 sb.appendLine("  * $appTag${r.intent} => ${r.steps}")
@@ -275,15 +405,6 @@ object AdaptiveBrain {
             }
         }
 
-        val topChains = chainCounts.entries
-            .filter { it.value >= 2 }
-            .sortedByDescending { it.value }
-            .take(4)
-            .map { "${it.key} (${it.value}x)" }
-        if (topChains.isNotEmpty()) {
-            sb.appendLine("- Frequent action sequences: ${topChains.joinToString("; ")}.")
-        }
-
         if (preferences.isNotEmpty()) {
             sb.appendLine("- Saved Boss preferences:")
             preferences.takeLast(8).forEach { sb.appendLine("  * $it") }
@@ -293,17 +414,29 @@ object AdaptiveBrain {
 
     fun summaryReport(): String = synchronized(lock) {
         val sb = StringBuilder()
-        sb.appendLine("=== HOPE Adaptive Brain ===")
-        sb.appendLine("Commands learned: $totalCommands")
+        sb.appendLine("=== HOPE Adaptive Brain & Workflows ===")
+        sb.appendLine("Commands learned: $totalCommands | Taught workflows: ${workflows.size}")
         sb.appendLine("Language split: EN=$englishCount | Hinglish=$hinglishCount | Hindi=$hindiCount")
         val avg = if (totalCommands > 0) String.format(Locale.US, "%.1f", totalWords.toDouble() / totalCommands) else "0.0"
         sb.appendLine("Avg command length: $avg words")
         sb.appendLine()
+        sb.appendLine("[Taught Step-by-Step Workflows (${workflows.size})]")
+        if (workflows.isEmpty()) {
+            sb.appendLine("(none saved yet — say 'teach me how to open X' in Live Mode and guide HOPE step by step)")
+        } else {
+            workflows.forEachIndexed { idx, wf ->
+                val seq = wf.steps.joinToString(" -> ") { s ->
+                    if (s.value.isNotBlank()) "${s.tool}(${s.target}: ${s.value})" else "${s.tool}(${s.target})"
+                }
+                sb.appendLine("  ${idx + 1}. ${wf.name} (${wf.runs}x): $seq")
+            }
+        }
+        sb.appendLine()
         sb.appendLine("[Learned Task Recipes (${recipes.size})]")
         if (recipes.isEmpty()) {
-            sb.appendLine("(none saved yet — automatically saved after completed tasks)")
+            sb.appendLine("(none saved yet)")
         } else {
-            recipes.sortedByDescending { it.hits }.take(10).forEachIndexed { idx, r ->
+            recipes.sortedByDescending { it.hits }.take(8).forEachIndexed { idx, r ->
                 sb.appendLine("  ${idx + 1}. [${r.app}] ${r.intent} (${r.hits}x) -> ${r.steps}")
             }
         }
@@ -312,26 +445,12 @@ object AdaptiveBrain {
         if (corrections.isEmpty()) {
             sb.appendLine("(none recorded yet)")
         } else {
-            corrections.sortedByDescending { it.hits }.take(8).forEach { c ->
+            corrections.sortedByDescending { it.hits }.take(6).forEach { c ->
                 sb.appendLine("  [${c.app}] ${c.failedHint} -> ${c.workingLabel} (${c.hits}x)")
             }
         }
         sb.appendLine()
-        sb.appendLine("[Top Apps by Time of Day]")
-        if (appTimeCounts.isEmpty()) {
-            sb.appendLine("(none learned yet)")
-        } else {
-            appTimeCounts.entries.sortedByDescending { it.value }.take(8).forEach {
-                sb.appendLine("  ${it.key} -> ${it.value}x")
-            }
-        }
-        sb.appendLine()
-        sb.appendLine("[Saved Preferences (${preferences.size})]")
-        if (preferences.isEmpty()) {
-            sb.appendLine("(none saved yet — tell HOPE 'always...' or 'remember I prefer...')")
-        } else {
-            preferences.forEachIndexed { idx, p -> sb.appendLine("  ${idx + 1}. $p") }
-        }
+        sb.appendLine(HopeMemoryStore.summaryReport())
         sb.toString().trimEnd()
     }
 
@@ -355,7 +474,22 @@ object AdaptiveBrain {
     }
 
     private fun clean(s: String): String =
-        s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
+        s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').replace('|', '/').replace(';', ',').trim()
+
+    private fun encodeSteps(steps: List<WorkflowStep>): String =
+        steps.joinToString(";;") { s ->
+            "${clean(s.tool)}||${clean(s.target)}||${clean(s.value)}"
+        }
+
+    private fun decodeSteps(raw: String): List<WorkflowStep> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split(";;").mapNotNull { chunk ->
+            val p = chunk.split("||")
+            if (p.size >= 2 && p[0].isNotBlank()) {
+                WorkflowStep(p[0], p[1], p.getOrElse(2) { "" })
+            } else null
+        }
+    }
 
     private fun saveLocked() {
         val dir = storageDir ?: return
@@ -383,6 +517,12 @@ object AdaptiveBrain {
                         .append(clean(c.workingLabel)).append('\t')
                         .append(c.hits.toString()).append('\n')
                 }
+                for (wf in workflows) {
+                    out.append("WORKFLOW\t").append(clean(wf.name)).append('\t')
+                        .append(clean(wf.trigger)).append('\t')
+                        .append(encodeSteps(wf.steps)).append('\t')
+                        .append(wf.runs.toString()).append('\n')
+                }
             }
         }
     }
@@ -398,6 +538,7 @@ object AdaptiveBrain {
         preferences.clear()
         recipes.clear()
         corrections.clear()
+        workflows.clear()
         val file = storageDir?.let { File(it, STATE_FILE) } ?: return
         if (!file.isFile) return
         runCatching {
@@ -429,6 +570,11 @@ object AdaptiveBrain {
                     "FIX" -> if (parts.size >= 5) {
                         val hits = parts[4].toIntOrNull() ?: 1
                         corrections.add(TapCorrection(parts[1], parts[2], parts[3], hits))
+                    }
+                    "WORKFLOW" -> if (parts.size >= 5) {
+                        val steps = decodeSteps(parts[3])
+                        val runs = parts[4].toIntOrNull() ?: 0
+                        if (steps.isNotEmpty()) workflows.add(TaughtWorkflow(parts[1], parts[2], steps, runs))
                     }
                 }
             }

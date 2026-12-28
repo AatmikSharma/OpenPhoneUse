@@ -13,6 +13,7 @@ import com.phoneuse.agent.AgentLoop
 import com.phoneuse.agent.ToolExecutor
 import com.phoneuse.agent.AgentPrompt
 import com.phoneuse.agent.AdaptiveBrain
+import com.phoneuse.agent.HopeMemoryStore
 import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.agent.RoutineAccess
 import com.phoneuse.routine.RoutineRun
@@ -486,6 +487,7 @@ class AgentRunner(
             val images = true
             val vision = ModelProviders.vision(backend.mode, options.model)
             AdaptiveBrain.recordCommand(text)
+            HopeMemoryStore.recordTurn("CHAT", "BOSS", text)
             val instructions = OwnerProfile.systemBlockWithBrain() + "\n\n" + AgentPrompt.build(
                 personalization, policy.inject, policy.offerRemember, webSearch,
                 AgentPrompt.instructions(vision.format, images),

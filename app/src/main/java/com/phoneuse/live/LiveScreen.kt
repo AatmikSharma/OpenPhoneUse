@@ -7,6 +7,7 @@ import com.phoneuse.agent.ActionFact
 import com.phoneuse.agent.AdaptiveBrain
 import com.phoneuse.agent.DeviceController
 import com.phoneuse.agent.GlobalAction
+import com.phoneuse.agent.HopeMemoryStore
 import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.agent.PhoneAccess
 import com.phoneuse.agent.SettleKind
@@ -25,6 +26,7 @@ import com.phoneuse.screen.UiNode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -65,6 +67,7 @@ internal class LivePanel(
     val speaking = MutableStateFlow(false)
     val stepCount = MutableStateFlow(0)
     val activeApp = MutableStateFlow("")
+    val teachingName = MutableStateFlow<String?>(null)
 }
 
 internal data class LiveStep(
@@ -221,9 +224,8 @@ internal class LiveScreen(
     private val appContext: Context? = null,
     private val phone: PhoneAccess? = null,
     private val onFrameDirty: () -> Unit = {},
+    private val extraMemoriesProvider: () -> List<String> = { emptyList() },
 ) {
-    // Confirm-steps mode (handsFree = false): normal approval never overrides declared risk.
-    // Autonomous hands-free mode (handsFree = true): money/send/delete/security ALWAYS open a red confirm card.
     private val gate = object : UserGate {
         override suspend fun confirm(category: RiskCategory, summary: String): Boolean {
             if (!panel.handsFree) return false
@@ -259,8 +261,14 @@ internal class LiveScreen(
         override suspend fun tap(x: Int, y: Int) =
             !covered(Pixel(x, y)) && stillApproved() && device.tap(x, y)
 
+        override suspend fun multiTap(x: Int, y: Int, count: Int) =
+            panel.handsFree && !covered(Pixel(x, y)) && stillApproved() && device.multiTap(x, y, count)
+
         override suspend fun longPress(x: Int, y: Int) =
             panel.handsFree && !covered(Pixel(x, y)) && stillApproved() && device.longPress(x, y)
+
+        override suspend fun pinch(x: Int, y: Int, zoomIn: Boolean, durationMs: Long) =
+            panel.handsFree && !covered(Pixel(x, y)) && stillApproved() && device.pinch(x, y, zoomIn, durationMs)
 
         override suspend fun setText(node: UiNode, text: String) =
             stillApproved() && device.setText(node, text)
@@ -289,15 +297,16 @@ internal class LiveScreen(
     private var lastFrameSentAtMs: Long = 0L
     private val lock = Mutex()
 
-    // Multi-step goal & mistake-correction state (hands-free mode)
     private var activeSteps: Int = 0
     private val stepTrail = ArrayList<String>()
+    private val executableTrail = ArrayList<AdaptiveBrain.WorkflowStep>()
     private var lastMissedApp: String? = null
     private var lastMissedHint: String? = null
 
     fun resetGoalState() {
         activeSteps = 0
         stepTrail.clear()
+        executableTrail.clear()
         panel.stepCount.value = 0
     }
 
@@ -352,12 +361,52 @@ internal class LiveScreen(
     suspend fun perform(call: LiveCall): String = lock.withLock {
         if (!unlocked()) return "Device is locked."
 
-        // --- Autonomous Hands-Free Tools (portrait/landscape accurate + verified + multi-step) ---
         if (panel.control && panel.handsFree) {
             when (call.name) {
+                // ---- Unified Memory & Correction Ledger ----
+                "remember_fact" -> {
+                    val fact = (call.args["fact"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val cat = (call.args["category"] as? JsonPrimitive)?.content?.trim().orEmpty().ifBlank { "general" }
+                    return if (HopeMemoryStore.rememberFact(fact, cat)) "REMEMBERED_FACT [$cat]: $fact" else "Fact was empty."
+                }
+                "record_correction" -> {
+                    val topic = (call.args["topic"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val corr = (call.args["correction"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    return if (HopeMemoryStore.recordCorrection(topic, corr)) "RECORDED_CORRECTION [$topic]: $corr" else "Correction was empty."
+                }
+                "recall_memory" -> {
+                    val q = (call.args["query"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    return HopeMemoryStore.recall(q, extraMemoriesProvider())
+                }
                 "learn_preference" -> {
                     val note = (call.args["note"] as? JsonPrimitive)?.content?.trim().orEmpty()
                     return if (AdaptiveBrain.learnPreference(note)) "SAVED_PREFERENCE: $note" else "Preference note was empty."
+                }
+
+                // ---- Teach-by-Guiding Step-by-Step Workflow Engine ----
+                "start_teaching" -> {
+                    val wfName = (call.args["workflow_name"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val started = AdaptiveBrain.startTeaching(wfName)
+                    panel.teachingName.value = started
+                    return "TEACHING_STARTED='$started'. Every step Boss guides you through is now being recorded in exact order. Call finish_teaching when done."
+                }
+                "finish_teaching" -> {
+                    val wfName = (call.args["workflow_name"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val trigger = (call.args["trigger_phrase"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val saved = AdaptiveBrain.finishTeaching(wfName.ifBlank { null }, trigger)
+                    panel.teachingName.value = null
+                    return if (saved != null) {
+                        "WORKFLOW_SAVED='${saved.name}' (${saved.steps.size} steps). Next time Boss asks for '${saved.trigger}', call run_workflow('${saved.name}') to execute automatically."
+                    } else {
+                        "No steps were recorded yet. Guide HOPE through at least 1 step before calling finish_teaching."
+                    }
+                }
+                "list_workflows" -> {
+                    return AdaptiveBrain.listWorkflowsText()
+                }
+                "run_workflow" -> {
+                    val wfName = (call.args["workflow_name"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    return replayTaughtWorkflow(call.id, wfName)
                 }
                 "mark_goal_complete" -> {
                     val goal = (call.args["goal"] as? JsonPrimitive)?.content?.trim().orEmpty()
@@ -365,10 +414,15 @@ internal class LiveScreen(
                     val curApp = (last ?: device.snapshot()).packageName?.substringAfterLast('.').orEmpty()
                     if (goal.isNotBlank() && stepTrail.isNotEmpty()) {
                         AdaptiveBrain.recordTaskRecipe(curApp, goal, stepTrail.takeLast(6).joinToString(" -> "))
+                        if (executableTrail.size >= 2) {
+                            AdaptiveBrain.saveWorkflow(goal, goal, executableTrail.toList())
+                        }
                     }
                     resetGoalState()
                     return "GOAL_COMPLETE_RECORDED. Report honestly to Boss: $summary"
                 }
+
+                // ---- 100% Full Device Control Tools ----
                 "list_apps" -> {
                     val q = (call.args["query"] as? JsonPrimitive)?.content?.trim().orEmpty()
                     val apps = device.installedApps().filter {
@@ -405,6 +459,29 @@ internal class LiveScreen(
                     val res = executor.execute(req, null)
                     AdaptiveBrain.recordToolUse("set_timer", "${sec}s")
                     return "ACTION=set_timer | RESULT=${res.output.take(300)}"
+                }
+                "set_alarm" -> {
+                    val hour = (call.args["hour"] as? JsonPrimitive)?.intOrNull ?: return "Invalid alarm hour."
+                    val minute = (call.args["minute"] as? JsonPrimitive)?.intOrNull ?: return "Invalid alarm minute."
+                    val label = (call.args["label"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val req = InputItem.FunctionCall(
+                        call.id,
+                        "set_alarm",
+                        buildJsonObject {
+                            put("hour", hour.coerceIn(0, 23))
+                            put("minute", minute.coerceIn(0, 59))
+                            if (label.isNotBlank()) put("label", label)
+                        }.toString(),
+                    )
+                    val res = executor.execute(req, null)
+                    AdaptiveBrain.recordToolUse("set_alarm", "$hour:$minute")
+                    return "ACTION=set_alarm | RESULT=${res.output.take(300)}"
+                }
+                "double_tap" -> {
+                    return executeDoubleTap(call)
+                }
+                "pinch_zoom" -> {
+                    return executePinchZoom(call)
                 }
                 "tap_target" -> {
                     return executeTapTarget(call)
@@ -467,6 +544,7 @@ internal class LiveScreen(
         if (panel.handsFree) {
             val detail = (call.args["direction"] as? JsonPrimitive)?.content ?: call.name
             AdaptiveBrain.recordToolUse(call.name, detail)
+            recordStepForLearning(call.name, detail)
             return buildVerifiedHandsFreeResponse(call.name, detail, beforeFp, result.fact, result.output)
         }
 
@@ -476,10 +554,164 @@ internal class LiveScreen(
         }
     }
 
-    /**
-     * Accessibility-first tap_target: resolves the exact live UiNode index by visible label
-     * (works identically in portrait & landscape with zero pixel-scaling drift!).
-     */
+    /** Automatically replays a Boss-taught step-by-step workflow at lightning speed! */
+    private suspend fun replayTaughtWorkflow(callId: String, query: String): String {
+        val wf = AdaptiveBrain.findWorkflow(query)
+            ?: return "WORKFLOW_NOT_FOUND='$query'. Available workflows:\n${AdaptiveBrain.listWorkflowsText()}"
+        val log = ArrayList<String>()
+        var executed = 0
+        for ((idx, step) in wf.steps.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            val stepNum = idx + 1
+            val ok = when (step.tool) {
+                "open_app" -> {
+                    val req = InputItem.FunctionCall("$callId-$stepNum", "open_app", buildJsonObject { put("name", step.target) }.toString())
+                    val r = executor.execute(req, null)
+                    r.fact is ActionFact.AppVisible || r.fact is ActionFact.Dispatched
+                }
+                "open_uri" -> {
+                    val req = InputItem.FunctionCall("$callId-$stepNum", "open_uri", buildJsonObject { put("uri", step.target) }.toString())
+                    val r = executor.execute(req, null)
+                    r.fact is ActionFact.Dispatched || r.fact is ActionFact.AppVisible
+                }
+                "press_key" -> {
+                    val req = InputItem.FunctionCall("$callId-$stepNum", "press_key", buildJsonObject { put("key", step.target) }.toString())
+                    val r = executor.execute(req, null)
+                    r.fact is ActionFact.Dispatched
+                }
+                "tap_target" -> {
+                    // Wait up to 900ms for the taught label to appear on the new screen
+                    var tapped = false
+                    for (attempt in 0..5) {
+                        val snap = device.snapshot()
+                        if (shareable(snap)) {
+                            val comp = TreeCompressor.compress(snap)
+                            val nodeIdx = resolveLabelIndex(step.target, comp)
+                            if (nodeIdx != null) {
+                                val (cx, cy) = comp.tapPoint(nodeIdx)
+                                panel.pointer.value = Pixel(cx, cy)
+                                val req = InputItem.FunctionCall("$callId-$stepNum", "tap", buildJsonObject { put("index", nodeIdx); put("risk", "none") }.toString())
+                                approved = snap
+                                val r = try { executor.execute(req, comp) } finally { approved = null }
+                                tapped = r.fact is ActionFact.Dispatched || r.fact is ActionFact.Checked
+                                break
+                            }
+                        }
+                        if (attempt < 5) delay(150)
+                    }
+                    tapped
+                }
+                "type_in_field" -> {
+                    val snap = device.snapshot()
+                    if (!shareable(snap)) false else {
+                        val comp = TreeCompressor.compress(snap)
+                        val editIdx = resolveEditableIndex(comp, target = step.target.ifBlank { null }, point = null)
+                        if (editIdx == null) false else {
+                            val req = InputItem.FunctionCall(
+                                "$callId-$stepNum",
+                                "type_text",
+                                buildJsonObject {
+                                    put("index", editIdx)
+                                    put("text", step.value.ifBlank { step.target })
+                                    put("submit", true)
+                                    put("risk", "none")
+                                }.toString(),
+                            )
+                            approved = snap
+                            val r = try { executor.execute(req, comp) } finally { approved = null }
+                            r.fact is ActionFact.Dispatched
+                        }
+                    }
+                }
+                "scroll" -> {
+                    val snap = device.snapshot()
+                    val dir = step.target.lowercase().takeIf { it in setOf("up", "down", "left", "right") } ?: "down"
+                    val req = InputItem.FunctionCall("$callId-$stepNum", "scroll", buildJsonObject { put("direction", dir); put("risk", "none") }.toString())
+                    approved = snap
+                    val r = try { executor.execute(req, if (shareable(snap)) TreeCompressor.compress(snap) else null) } finally { approved = null }
+                    r.fact is ActionFact.Dispatched
+                }
+                "device_control" -> {
+                    val subCall = LiveCall("$callId-$stepNum", "device_control", buildJsonObject { put("action", step.target); put("value", step.value) })
+                    !runDeviceControl(subCall).startsWith("Unsupported")
+                }
+                else -> false
+            }
+            if (ok) {
+                executed++
+                log.add("$stepNum.${step.tool}(${step.target})=OK")
+            } else {
+                log.add("$stepNum.${step.tool}(${step.target})=STOPPED")
+                break
+            }
+        }
+        AdaptiveBrain.markWorkflowRun(wf.name)
+        lastFrameRevision = -1L
+        onFrameDirty()
+        val endSnap = device.snapshot()
+        if (shareable(endSnap)) {
+            last = endSnap
+            panel.activeApp.value = endSnap.packageName?.substringAfterLast('.').orEmpty()
+        }
+        val controls = if (shareable(endSnap)) "\nCONTROLS:\n${compactUiSummary(endSnap)}" else ""
+        return "WORKFLOW='${wf.name}' | EXECUTED=$executed/${wf.steps.size} | LOG=${log.joinToString(", ")} | FOREGROUND=${endSnap.packageName}$controls"
+    }
+
+    private fun recordStepForLearning(tool: String, target: String, value: String = "") {
+        val step = AdaptiveBrain.WorkflowStep(tool, target, value)
+        if (executableTrail.lastOrNull() != step && executableTrail.size < 20) {
+            executableTrail.add(step)
+        }
+        if (AdaptiveBrain.isTeaching()) {
+            AdaptiveBrain.recordGuidedStep(tool, target, value)
+        }
+    }
+
+    private suspend fun executeDoubleTap(call: LiveCall): String {
+        val snap = device.snapshot()
+        if (!shareable(snap)) return "Screen unavailable or protected."
+        val nx = (call.args["x"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: return "Invalid x."
+        val ny = (call.args["y"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: return "Invalid y."
+        if (nx !in 0..1000 || ny !in 0..1000) return "Out-of-range coordinates."
+        val px = (nx / 1000.0 * (snap.displayWidth - 1)).roundToInt().coerceIn(0, snap.displayWidth - 1)
+        val py = (ny / 1000.0 * (snap.displayHeight - 1)).roundToInt().coerceIn(0, snap.displayHeight - 1)
+        if (covered(Pixel(px, py))) return "Live dock covers ($nx,$ny)."
+        val beforeFp = ScreenFingerprint.of(snap)
+        panel.pointer.value = Pixel(px, py)
+        approved = snap
+        val ok = try { guarded.multiTap(px, py, 2) } finally { approved = null }
+        if (ok) device.settleQuick(null, SettleKind.ACTION)
+        return buildVerifiedHandsFreeResponse(
+            "double_tap($nx,$ny)",
+            "$nx,$ny",
+            beforeFp,
+            if (ok) ActionFact.Dispatched("double_tap", canObserve = true) else ActionFact.Failed,
+            if (ok) "OK" else "double_tap failed",
+        )
+    }
+
+    private suspend fun executePinchZoom(call: LiveCall): String {
+        val snap = device.snapshot()
+        if (!shareable(snap)) return "Screen unavailable or protected."
+        val nx = (call.args["x"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: 500
+        val ny = (call.args["y"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: 500
+        val zoomIn = (call.args["zoom_in"] as? JsonPrimitive)?.booleanOrNull ?: true
+        val px = (nx.coerceIn(0, 1000) / 1000.0 * (snap.displayWidth - 1)).roundToInt()
+        val py = (ny.coerceIn(0, 1000) / 1000.0 * (snap.displayHeight - 1)).roundToInt()
+        val beforeFp = ScreenFingerprint.of(snap)
+        panel.pointer.value = Pixel(px, py)
+        approved = snap
+        val ok = try { guarded.pinch(px, py, zoomIn, 260L) } finally { approved = null }
+        if (ok) device.settleQuick(null, SettleKind.ACTION)
+        return buildVerifiedHandsFreeResponse(
+            "pinch_zoom(${if (zoomIn) "in" else "out"})",
+            if (zoomIn) "zoom_in" else "zoom_out",
+            beforeFp,
+            if (ok) ActionFact.Dispatched("pinch", canObserve = true) else ActionFact.Failed,
+            if (ok) "OK" else "pinch failed",
+        )
+    }
+
     private suspend fun executeTapTarget(call: LiveCall): String {
         val target = (call.args["target"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
             ?.takeIf { it.isNotBlank() } ?: return "Missing target label."
@@ -512,13 +744,10 @@ internal class LiveScreen(
         }
         val matchedLabel = compressed.labels[idx] ?: target
         AdaptiveBrain.recordToolUse("tap_target", matchedLabel)
+        recordStepForLearning("tap_target", matchedLabel)
         return buildVerifiedHandsFreeResponse("tap_target($matchedLabel)", matchedLabel, beforeFp, result.fact, result.output, usedLabel = matchedLabel)
     }
 
-    /**
-     * Label/active-editor-aware typing in hands-free mode: resolves the real editable UiNode index
-     * so ToolExecutor.execute("type_text", {"index": ...}) works 100% reliably with submit=true!
-     */
     private suspend fun executeTypeInField(call: LiveCall): String {
         val text = (call.args["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             ?.takeIf { it.isNotBlank() && it.length <= 200 && it.none(Char::isISOControl) } ?: return "Missing text."
@@ -553,14 +782,10 @@ internal class LiveScreen(
             approved = null
         }
         AdaptiveBrain.recordToolUse("type_text", text.take(24))
+        recordStepForLearning("type_in_field", target.ifBlank { compressed.labels[idx].orEmpty() }, text)
         return buildVerifiedHandsFreeResponse("type_in_field('$text')", text.take(24), beforeFp, result.fact, result.output)
     }
 
-    /**
-     * Orientation-safe tap / long_press / type_text in hands-free mode:
-     * Always reads the live snapshot's real displayWidth x displayHeight (portrait OR landscape),
-     * and magnetically snaps taps onto matching Accessibility nodes so small controls never miss.
-     */
     private suspend fun executeSmartCoordinateOrFieldAction(call: LiveCall): String {
         val snap = device.snapshot()
         if (!shareable(snap)) return "Screen unavailable or protected (${snap.packageName ?: "unknown"})."
@@ -600,8 +825,8 @@ internal class LiveScreen(
                 }.toString(),
             )
             actionDesc = "type_text('$text')"
+            recordStepForLearning("type_in_field", compressed.labels[editIdx].orEmpty(), text)
         } else {
-            // Magnetic Accessibility node snap: hits the exact live node in portrait OR landscape!
             val snappedIdx = findNearestActionableIndex(compressed, px, py, maxSnapPx = 36)
             if (snappedIdx != null) {
                 val (cx, cy) = compressed.tapPoint(snappedIdx)
@@ -616,6 +841,7 @@ internal class LiveScreen(
                     }.toString(),
                 )
                 actionDesc = "${call.name}(snapped:'${snappedLabel ?: snappedIdx}')"
+                if (!snappedLabel.isNullOrBlank()) recordStepForLearning("tap_target", snappedLabel)
             } else {
                 req = InputItem.FunctionCall(
                     call.id,
@@ -657,13 +883,19 @@ internal class LiveScreen(
             ?: (call.args["key"] as? JsonPrimitive)?.content
             ?: call.name
         AdaptiveBrain.recordToolUse(call.name, detail)
+        val mappedTool = when (call.name) {
+            "home", "close_app", "back" -> "press_key"
+            else -> call.name
+        }
+        val mappedTarget = when (call.name) {
+            "home", "close_app" -> "home"
+            "back" -> "back"
+            else -> detail
+        }
+        recordStepForLearning(mappedTool, mappedTarget)
         return buildVerifiedHandsFreeResponse("${call.name}($detail)", detail, beforeFp, result.fact, result.output)
     }
 
-    /**
-     * Ground-truth verification + multi-step continuation + automatic mistake-correction learning.
-     * Prevents HOPE from ever lying about a missed tap or stopping prematurely after 1 step.
-     */
     private suspend fun buildVerifiedHandsFreeResponse(
         actionDesc: String,
         detail: String,
@@ -695,7 +927,6 @@ internal class LiveScreen(
         if (okFact && screenChanged) {
             stepTrail.add(actionDesc)
             if (stepTrail.size > 12) stepTrail.removeAt(0)
-            // If an earlier tap in this app missed and this label-based tap succeeded, learn the fix!
             if (usedLabel != null && lastMissedApp == curPkg && !lastMissedHint.isNullOrBlank()) {
                 AdaptiveBrain.recordMistakeCorrection(curPkg, lastMissedHint!!, usedLabel)
                 lastMissedApp = null
@@ -726,16 +957,13 @@ internal class LiveScreen(
         return "STEP=$activeSteps/$MAX_CHAIN_STEPS | ACTION=$actionDesc | STATUS=VERIFIED | SCREEN_CHANGED=true | $fgInfo | $continueHint$uiBlock"
     }
 
-    /**
-     * Dedicated 1-shot YouTube Music ReVanced launcher + direct song search.
-     * Strictly resolves ReVanced YT Music and NEVER opens Spotify or any other music player.
-     */
     private suspend fun playMusicRevanced(query: String): String {
         val apps = device.installedApps()
         val pkg = resolveRevancedMusicPackage(apps)
             ?: return "YouTube Music ReVanced was not found in installed apps. Use list_apps to check its exact package."
         val beforeFp = ScreenFingerprint.of(last ?: device.snapshot())
         AdaptiveBrain.recordToolUse("play_music", OwnerProfile.MUSIC_APP_NAME)
+        recordStepForLearning("open_app", OwnerProfile.MUSIC_APP_NAME)
         lastFrameRevision = -1L
 
         val ctx = appContext
@@ -795,6 +1023,14 @@ internal class LiveScreen(
                     put("percent", value?.toIntOrNull()?.coerceIn(0, 100) ?: 50)
                 }.toString(),
             )
+            "volume_alarm" -> InputItem.FunctionCall(
+                call.id,
+                "set_volume",
+                buildJsonObject {
+                    put("stream", "alarm")
+                    put("percent", value?.toIntOrNull()?.coerceIn(0, 100) ?: 50)
+                }.toString(),
+            )
             "media_play_pause" -> InputItem.FunctionCall(call.id, "media_control", """{"action":"play_pause"}""")
             "media_next" -> InputItem.FunctionCall(call.id, "media_control", """{"action":"next"}""")
             "media_previous" -> InputItem.FunctionCall(call.id, "media_control", """{"action":"previous"}""")
@@ -802,6 +1038,7 @@ internal class LiveScreen(
             else -> return "Unsupported device_control action: $action"
         }
         AdaptiveBrain.recordToolUse("device_control", action)
+        recordStepForLearning("device_control", action, value.orEmpty())
         return "ACTION=device_control($action) | RESULT=${executor.execute(req, null).output.take(350)}"
     }
 
@@ -845,7 +1082,6 @@ internal class LiveScreen(
     }
 
     private fun findNearestActionableIndex(screen: CompressedScreen, px: Int, py: Int, maxSnapPx: Int): Int? {
-        // 1. Smallest actionable node whose bounds directly contain (px, py)
         val containing = screen.elements.entries.filter { (_, n) ->
             n.isActionable && n.enabled && n.visibleToUser && !n.covered &&
                 (n.uncovered ?: n.bounds).containsPoint(px, py)
@@ -855,7 +1091,6 @@ internal class LiveScreen(
         }
         if (containing != null) return containing.key
 
-        // 2. Otherwise nearest actionable node within maxSnapPx of its bounds edge
         return screen.elements.entries
             .filter { (_, n) -> n.isActionable && n.enabled && n.visibleToUser && !n.covered }
             .map { (idx, n) ->

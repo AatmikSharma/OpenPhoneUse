@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.agent.AdaptiveBrain
+import com.phoneuse.agent.HopeMemoryStore
+import com.phoneuse.ui.glass.sciFiSweep
 import com.phoneuse.i18n.tr
 import com.phoneuse.ui.glass.hudCorners
 import com.phoneuse.ui.glass.liquidGlass
@@ -57,7 +59,8 @@ fun HomeContent(
     modifier: Modifier = Modifier,
 ) {
     val brainVer by AdaptiveBrain.version.collectAsState()
-    val hudTelemetry = remember(brainVer) { AdaptiveBrain.compactHudStatus() }
+    val memVer by HopeMemoryStore.version.collectAsState()
+    val hudTelemetry = remember(brainVer, memVer) { AdaptiveBrain.compactHudStatus() }
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = below + 22.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -65,7 +68,7 @@ fun HomeContent(
         Text(
             "HOPE // BOSS",
             Modifier
-                .liquidGlass(shape = CircleShape, cornerRadius = 16.dp, elevated = false)
+                .liquidGlass(shape = CircleShape, cornerRadius = 16.dp, elevated = true).sciFiSweep(durationMs = 3400)
                 .padding(horizontal = 14.dp, vertical = 5.dp),
             fontFamily = PuMono,
             fontSize = 11.5.sp,

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.BuildConfig
 import com.phoneuse.agent.AnswerLength
 import com.phoneuse.agent.AdaptiveBrain
+import com.phoneuse.agent.HopeMemoryStore
 import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.agent.Personalization
 import com.phoneuse.agent.StepProfiler
@@ -213,8 +214,9 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
     var profilerOpen by remember { mutableStateOf(false) }
     val profilerBadge = remember(profilerVersion) { StepProfiler.badgeText() }
     val brainVersion by AdaptiveBrain.version.collectAsState()
+    val memVersion by HopeMemoryStore.version.collectAsState()
     var brainOpen by remember { mutableStateOf(false) }
-    val brainBadge = remember(brainVersion) { AdaptiveBrain.badgeText() }
+    val brainBadge = remember(brainVersion, memVersion) { AdaptiveBrain.badgeText() }
     SettingsPage(tr("Advanced", "고급"), onBack, modifier) {
         Group(Modifier.padding(top = 6.dp)) {
             SwitchRow(PuIcons.Gear, tr("Show diagnostic controls", "진단 도구 표시"),
@@ -235,7 +237,7 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
                 tr("HOPE Adaptive Brain", "HOPE 적응형 학습"),
                 brainBadge,
                 onClick = { brainOpen = true },
-                sub = tr("Auto-learned habits, language style & Boss preferences", "자동 학습된 습관, 말투, 선호 설정"),
+                sub = tr("Taught workflows, task recipes, correction ledger & unified memory", "학습된 워크플로우, 작업 레시피 및 통합 기억"),
                 mono = true,
             )
             NavRow(PuIcons.Gear, tr("App info in Android settings", "Android 앱 정보"), null, onClick = { Permissions.openAppDetails(context) },
@@ -481,7 +483,8 @@ private fun AdaptiveBrainDialog(version: Int, onDismiss: () -> Unit) {
                 tr("Reset learned habits", "학습 초기화"),
                 onClick = {
                     AdaptiveBrain.reset()
-                    Toast.makeText(context, tr("Adaptive Brain cleared", "학습 기록을 초기화했어요"), Toast.LENGTH_SHORT).show()
+                    HopeMemoryStore.reset()
+                    Toast.makeText(context, tr("HOPE Brain & Memory cleared", "학습 및 기억을 초기화했어요"), Toast.LENGTH_SHORT).show()
                 },
                 Modifier.weight(1f),
                 kind = ButtonKind.DANGER,

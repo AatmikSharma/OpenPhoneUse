@@ -154,7 +154,7 @@ internal fun LiveDialog(close: () -> Unit) {
             )
             Text(
                 tr(
-                    "Full autonomous voice & typing (Hindi, Hinglish, English) with instant barge-in, verified multi-step execution, ReVanced Music control, background persistence, and adaptive learning for Boss.",
+                    "100% autonomous device control, Teach-by-Guiding step-by-step workflows, full cross-session memory, instant barge-in, ReVanced Music control, and direct answers for Boss.",
                     "실시간 양방향 음성·입력과 다단계 자동 실행, 학습 메모리로 작동해요.",
                 ),
                 color = pu.text2,
@@ -238,6 +238,7 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
     val speaking by panel.speaking.collectAsState()
     val stepCount by panel.stepCount.collectAsState()
     val activeApp by panel.activeApp.collectAsState()
+    val teachingName by panel.teachingName.collectAsState()
     var draft by remember { mutableStateOf("") }
     fun edit(value: Boolean) {
         panel.editing.value = value
@@ -264,6 +265,7 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
                 )
                 Column(Modifier.weight(1f)) {
                     val stateTag = when {
+                        teachingName != null -> "HOPE // REC: ${teachingName!!.uppercase()}"
                         !mic -> "HOPE // MUTED"
                         speaking -> "HOPE // SPEAKING"
                         stepCount > 0 -> "HOPE // STEP %02d".format(stepCount)

@@ -74,7 +74,9 @@ import androidx.compose.ui.window.Dialog
 import com.phoneuse.i18n.tr
 import com.phoneuse.ui.glass.LiquidSpring
 import com.phoneuse.ui.glass.liquidGlass
+import com.phoneuse.ui.glass.hudCorners
 import com.phoneuse.ui.glass.liquidPress
+import com.phoneuse.ui.glass.sciFiSweep
 
 /**
  * The soft lift of things that float over the page: round top buttons, the composer, the tab bar, sheets over other
@@ -113,11 +115,13 @@ fun IconBtn(
     iconSize: Dp = 22.dp,
     enabled: Boolean = true,
 ) {
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier
+            .liquidPress(source, enabled = enabled, intensity = 1.15f, cornerRadius = 24.dp)
             .size(48.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(source, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -189,7 +193,7 @@ val GroupShape = RoundedCornerShape(24.dp)
  */
 @Composable
 fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().liquidGlass(shape = GroupShape, cornerRadius = 24.dp, elevated = false), content = content)
+    Column(modifier.fillMaxWidth().liquidGlass(shape = GroupShape, cornerRadius = 24.dp, elevated = false).hudCorners(length = 8.dp, strokeWidth = 1.dp), content = content)
 }
 
 /** The hairline between two rows of a [Panel], starting where the text does. */
@@ -209,12 +213,14 @@ fun IconTile(icon: ImageVector, fg: Color, bg: Color, modifier: Modifier = Modif
 /** The filled round send button. */
 @Composable
 fun SendCircle(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier, size: Dp = 48.dp) {
-    val scale by animateFloatAsState(if (enabled) 1f else 0.92f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "send")
+    val source = remember { MutableInteractionSource() }
+    val scale by animateFloatAsState(if (enabled) 1f else 0.90f, LiquidSpring.bouncy(), label = "send")
     Box(
         modifier
+            .liquidPress(source, enabled = enabled, intensity = 1.2f, cornerRadius = 24.dp)
             .size(size)
             .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(source, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = tr("Send", "보내기") },
         contentAlignment = Alignment.Center,
     ) {
@@ -227,11 +233,13 @@ fun SendCircle(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modif
 /** The filled round stop button: a white square on the danger colour, so it never reads as send. */
 @Composable
 fun StopCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier
+            .liquidPress(source, intensity = 1.2f, cornerRadius = 24.dp)
             .size(48.dp)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = tr("Stop", "중단") },
         contentAlignment = Alignment.Center,
     ) {
@@ -310,14 +318,16 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
         for ((value, label) in options) {
             val on = value == selected
             val bg by animateColorAsState(if (on) pu.segmentOn else pu.segmentOn.copy(alpha = 0f), label = "segment")
+            val optSource = remember { MutableInteractionSource() }
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .heightIn(min = 44.dp)
+                    .liquidPress(optSource, intensity = 0.9f, cornerRadius = 22.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(bg)
-                    .selectable(selected = on, role = Role.RadioButton, onClick = { onSelect(value) })
+                    .selectable(selected = on, interactionSource = optSource, indication = LocalIndication.current, role = Role.RadioButton, onClick = { onSelect(value) })
                     .padding(horizontal = 6.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -405,7 +415,7 @@ fun <T> TabBar(tabs: List<PuTab<T>>, selected: T, onSelect: (T) -> Unit, modifie
             Modifier
                 .widthIn(max = 440.dp)
                 .fillMaxWidth()
-                .liquidGlass(shape = CircleShape, cornerRadius = 30.dp, elevated = true, refract = true)
+                .liquidGlass(shape = CircleShape, cornerRadius = 30.dp, elevated = true).sciFiSweep(durationMs = 4200)
                 .selectableGroup()
                 .padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -416,13 +426,15 @@ fun <T> TabBar(tabs: List<PuTab<T>>, selected: T, onSelect: (T) -> Unit, modifie
                 val tint by animateColorAsState(if (on) pu.onPrimary else pu.text, label = "tab")
                 // The open tab takes more of the row, so its name fits beside the icon.
                 val share by animateFloatAsState(if (on) 1.9f else 1f, spring(stiffness = 500f), label = "tabShare")
+                val tabSource = remember { MutableInteractionSource() }
                 Box(
                     Modifier
                         .weight(share)
                         .height(48.dp)
+                        .liquidPress(tabSource, intensity = 1.0f, cornerRadius = 24.dp)
                         .clip(CircleShape)
                         .background(fill)
-                        .selectable(selected = on, role = Role.Tab) { onSelect(tab.value) }
+                        .selectable(selected = on, interactionSource = tabSource, indication = LocalIndication.current, role = Role.Tab) { onSelect(tab.value) }
                         .semantics { contentDescription = tab.label },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -459,7 +471,7 @@ fun PuDialog(
         Column(
             modifier
                 .widthIn(max = 460.dp)
-                .liquidGlass(shape = RoundedCornerShape(30.dp), cornerRadius = 30.dp, elevated = true, refract = true)
+                .liquidGlass(shape = RoundedCornerShape(28.dp), cornerRadius = 28.dp, elevated = true).hudCorners()
                 .padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 20.dp),
         ) {
             Text(title, Modifier.semantics { heading() }.padding(horizontal = 2.dp), fontSize = 20.sp, lineHeight = 27.sp, letterSpacing = (-0.3).sp, fontWeight = FontWeight.Bold, color = pu.text)
@@ -483,8 +495,9 @@ fun BodyText(text: String, modifier: Modifier = Modifier, color: Color = pu.text
 /** A quiet text button. */
 @Composable
 fun LinkText(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp),
+        Modifier.liquidPress(source, enabled = enabled, cornerRadius = 12.dp).clip(RoundedCornerShape(12.dp)).clickable(source, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp),
         contentAlignment = Alignment.CenterStart,
     ) { Text(text, fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = pu.accentText) }
 }

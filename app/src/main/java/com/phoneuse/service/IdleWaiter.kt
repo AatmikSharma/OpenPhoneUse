@@ -240,7 +240,7 @@ class IdleWaiter(private val clock: () -> Long) {
     private fun animatingSince(t: Long): Boolean = lastAnimated.let { it != Long.MIN_VALUE && it >= t }
 
     companion object {
-        private const val POLL_MS = 16L
+        private const val POLL_MS = 12L
         private const val OWN_PACKAGE = "com.phoneuse"
 
         /** Our overlay's own window changes arrive this soon after it made them. */

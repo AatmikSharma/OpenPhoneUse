@@ -87,7 +87,12 @@ import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.RoundBtn
 import com.phoneuse.ui.theme.floating
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.phoneuse.ui.glass.liquidGlass
+import com.phoneuse.ui.glass.liquidPress
+import com.phoneuse.ui.glass.sciFiSweep
+import com.phoneuse.ui.theme.PuMono
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.voice.VoiceState
 import kotlinx.coroutines.delay
@@ -451,23 +456,28 @@ private fun TopBar(
             )
             Icon(PuIcons.ChevronDown, null, tint = c.textSub, modifier = Modifier.size(14.dp))
         }
-        // Always-accessible Liquid Glass HOPE Live launcher in the top bar.
+        // Always-accessible animated monochrome sci-fi Liquid Glass HOPE Live launcher.
+        val liveSource = remember { MutableInteractionSource() }
         Row(
             Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 4.dp)
+                .liquidPress(liveSource, intensity = 1.1f, cornerRadius = 20.dp)
                 .heightIn(min = 40.dp)
                 .liquidGlass(shape = CircleShape, cornerRadius = 20.dp, elevated = true)
-                .clickable(role = Role.Button) { live = true }
-                .padding(horizontal = 13.dp, vertical = 8.dp),
+                .sciFiSweep(durationMs = 3600)
+                .clickable(liveSource, LocalIndication.current, role = Role.Button) { live = true }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(PuIcons.Mic, null, tint = c.text, modifier = Modifier.size(16.dp))
+            Icon(PuIcons.Mic, null, tint = c.text, modifier = Modifier.size(15.dp))
             Text(
-                if (geminiLive) "HOPE Live" else "Live",
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
+                if (geminiLive) "HOPE // LIVE" else "LIVE",
+                fontFamily = PuMono,
+                fontSize = 12.sp,
+                letterSpacing = 1.1.sp,
+                fontWeight = FontWeight.Bold,
                 color = c.text,
             )
         }

@@ -93,6 +93,7 @@ import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuSans
 import com.phoneuse.ui.theme.SendCircle
+import com.phoneuse.ui.glass.hudCorners
 import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.theme.floating
 import com.phoneuse.ui.theme.pu
@@ -249,7 +250,7 @@ fun DockContent(
             Modifier
                 .widthIn(max = 580.dp)
                 .fillMaxWidth()
-                .liquidGlass(shape = shape, cornerRadius = 32.dp, elevated = true, refract = true)
+                .liquidGlass(shape = shape, cornerRadius = 30.dp, elevated = true).hudCorners()
                 .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(if (card == null) 10.dp else 14.dp),
         ) {
@@ -348,7 +349,7 @@ private fun CompactDock(state: AgentUiState, onExpand: () -> Unit, onStop: () ->
         Row(
             Modifier
                 .widthIn(max = 440.dp)
-                .liquidGlass(shape = shape, cornerRadius = 30.dp, elevated = true, refract = true)
+                .liquidGlass(shape = shape, cornerRadius = 28.dp, elevated = true).hudCorners(length = 8.dp)
                 .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -51,7 +51,13 @@ import com.phoneuse.ui.theme.PuSans
 import com.phoneuse.ui.theme.SendCircle
 import com.phoneuse.ui.theme.StopCircle
 import com.phoneuse.ui.theme.floating
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 import com.phoneuse.ui.glass.liquidGlass
+import com.phoneuse.ui.glass.liquidPress
+import com.phoneuse.ui.glass.sciFiSweep
+import com.phoneuse.ui.theme.PuMono
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.voice.VoiceBar
 import com.phoneuse.voice.VoiceState
@@ -100,7 +106,7 @@ fun Composer(
     Box(
         modifier
             .fillMaxWidth()
-            .liquidGlass(shape = shape, cornerRadius = 30.dp, elevated = true, refract = true)
+            .liquidGlass(shape = shape, cornerRadius = 30.dp, elevated = true).sciFiSweep(durationMs = 4600)
             .padding(6.dp),
     ) {
         AnimatedContent(
@@ -162,29 +168,33 @@ fun Composer(
 @Composable
 private fun SkydivePill(onClick: () -> Unit) {
     val c = pu
+    val source = remember { MutableInteractionSource() }
     Row(
         Modifier
+            .liquidPress(source, intensity = 1.1f, cornerRadius = 24.dp)
             .height(48.dp)
             .clip(CircleShape)
             .background(c.primary)
-            .clickable(role = Role.Button, onClickLabel = tr("Open Skydive", "Skydive 열기"), onClick = onClick)
+            .clickable(source, LocalIndication.current, role = Role.Button, onClickLabel = tr("Open HOPE HUD", "HOPE 열기"), onClick = onClick)
             .padding(start = 12.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(PuIcons.Scan, null, tint = c.onPrimary, modifier = Modifier.size(19.dp))
-        Text("Skydive", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = c.onPrimary)
+        Icon(PuIcons.Scan, null, tint = c.onPrimary, modifier = Modifier.size(18.dp))
+        Text("HOPE", fontFamily = PuMono, fontSize = 13.5.sp, letterSpacing = 1.2.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = c.onPrimary)
     }
 }
 
 /** The filled mic at the end of an empty composer. */
 @Composable
 fun MicCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier
+            .liquidPress(source, intensity = 1.15f, cornerRadius = 24.dp)
             .size(48.dp)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = tr("Voice input", "음성 입력") },
         contentAlignment = Alignment.Center,
     ) {

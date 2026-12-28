@@ -833,9 +833,9 @@ class AccessibilityDeviceController(
         /** How far up from the named element a clickable parent is looked for (a label inside a list row). */
         const val CLICK_PARENT_DEPTH = 3
         const val TAP_MS = 12L
-        const val APPS_CACHE_MS = 30_000L
-        const val APP_WINDOW_WAIT_MS = 600L
-        const val APP_WINDOW_POLL_MS = 16L
+        const val APPS_CACHE_MS = 60_000L
+        const val APP_WINDOW_WAIT_MS = 480L
+        const val APP_WINDOW_POLL_MS = 12L
 
         /** How long a window with nothing in it is waited for (a page not laid out yet). */
         const val BLANK_WAIT_MS = 1000L
@@ -849,12 +849,12 @@ class AccessibilityDeviceController(
         val DIRECTIONS = setOf("up", "down", "left", "right")
         val SETTINGS_ACTION = Regex("""^android\.settings\.[A-Z_]+$""")
         // Tuned for fast, reliable event-driven settles on Xiaomi Pad 6 (Snapdragon 870 / 144Hz).
-        val SETTLE = SettlePolicy(firstEventMs = 260, quietMs = 75, capMs = 720, stableGapMs = 60, animatedCapMs = 380)
+        val SETTLE = SettlePolicy(firstEventMs = 200, quietMs = 60, capMs = 600, stableGapMs = 50, animatedCapMs = 320)
 
         /**
          * Opening an app: waits long enough for cold-start handoff without burning 3 seconds on fast launches.
          */
-        val APP_SETTLE = SettlePolicy(firstEventMs = 650, quietMs = 130, capMs = 1500, stableGapMs = 75, animatedCapMs = 900, sampleFromMs = 400)
+        val APP_SETTLE = SettlePolicy(firstEventMs = 480, quietMs = 100, capMs = 1200, stableGapMs = 65, animatedCapMs = 720, sampleFromMs = 300)
 
         /** Opening a link or intent: responsive handoff with fast no-change bailout. */
         val LINK_SETTLE = SettlePolicy(firstEventMs = 550, quietMs = 180, capMs = 1800, stableGapMs = 90, animatedCapMs = 1000, sampleFromMs = 450)
@@ -862,7 +862,7 @@ class AccessibilityDeviceController(
         /**
          * Quick settles for speculative steps: return on first crisp quiet/stable point while the loop keeps watching.
          */
-        val QUICK_SETTLE = SettlePolicy(firstEventMs = 140, quietMs = 70, capMs = 340, stableGapMs = 55, animatedCapMs = 220)
+        val QUICK_SETTLE = SettlePolicy(firstEventMs = 110, quietMs = 55, capMs = 260, stableGapMs = 45, animatedCapMs = 180)
         val QUICK_APP_SETTLE = SettlePolicy(firstEventMs = 420, quietMs = 170, capMs = 850, stableGapMs = 85, animatedCapMs = 580, sampleFromMs = 360)
         val QUICK_LINK_SETTLE = SettlePolicy(firstEventMs = 300, quietMs = 170, capMs = 850, stableGapMs = 85, animatedCapMs = 550, sampleFromMs = 260)
 
