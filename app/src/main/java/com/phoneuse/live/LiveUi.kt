@@ -3,9 +3,6 @@ package com.phoneuse.live
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.RuntimeShader
-import android.os.Build
-import androidx.annotation.RequiresApi
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
@@ -50,14 +48,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,19 +66,23 @@ import com.phoneuse.app.AppGraph
 import com.phoneuse.app.AuthMode
 import com.phoneuse.i18n.tr
 import com.phoneuse.service.PhoneUseAccessibilityService
-import com.phoneuse.ui.glass.LiquidGlassShaders
 import com.phoneuse.ui.glass.LiquidSpring
+import com.phoneuse.ui.glass.hudCorners
 import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.ButtonPair
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
+import com.phoneuse.ui.theme.PuMono
 import com.phoneuse.ui.theme.Segmented
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private enum class LiveModeChoice { HANDS_FREE, CONFIRM_STEPS, GUIDE }
 
@@ -138,16 +138,24 @@ internal fun LiveDialog(close: () -> Unit) {
         Column(
             Modifier
                 .widthIn(max = 460.dp)
-                .liquidGlass(shape = RoundedCornerShape(28.dp), cornerRadius = 28.dp, elevated = true, refract = true)
+                .liquidGlass(shape = RoundedCornerShape(26.dp), cornerRadius = 26.dp, elevated = true)
+                .hudCorners()
                 .verticalScroll(rememberScrollState())
                 .padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("HOPE Live", fontWeight = FontWeight.Bold, fontSize = 22.sp, color = pu.text)
+            Text(
+                "HOPE // LIVE",
+                fontFamily = PuMono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                letterSpacing = 1.6.sp,
+                color = pu.text,
+            )
             Text(
                 tr(
-                    "Full JARVIS voice & typing (Hindi, Hinglish, English) with instant barge-in, ReVanced Music control, background persistence, and self-learning memory for Boss.",
-                    "실시간 양방향 음성(한국어·영어·힌디어)과 화면 공유로 바로 대화하고 조작해요.",
+                    "Full autonomous voice & typing (Hindi, Hinglish, English) with instant barge-in, verified multi-step execution, ReVanced Music control, background persistence, and adaptive learning for Boss.",
+                    "실시간 양방향 음성·입력과 다단계 자동 실행, 학습 메모리로 작동해요.",
                 ),
                 color = pu.text2,
                 fontSize = 14.sp,
@@ -155,7 +163,7 @@ internal fun LiveDialog(close: () -> Unit) {
             )
             Segmented(
                 listOf(
-                    LiveModeChoice.HANDS_FREE to tr("Hands-free", "핸즈프리"),
+                    LiveModeChoice.HANDS_FREE to tr("Autonomous", "핸즈프리"),
                     LiveModeChoice.CONFIRM_STEPS to tr("Confirm", "단계 확인"),
                     LiveModeChoice.GUIDE to tr("Guide", "안내"),
                 ),
@@ -165,8 +173,8 @@ internal fun LiveDialog(close: () -> Unit) {
             Text(
                 when (mode) {
                     LiveModeChoice.HANDS_FREE -> tr(
-                        "HOPE acts while you talk. Payments, messages, deletions and passwords ALWAYS pause for your confirmation.",
-                        "대화하면서 바로 조작해요. 결제·전송·삭제·비밀번호는 항상 먼저 확인해요.",
+                        "HOPE completes multi-step tasks end-to-end while you talk. Payments, messages, deletions and passwords ALWAYS pause for Boss's confirmation.",
+                        "대화하면서 작업을 끝까지 수행해요. 결제·전송·삭제·비밀번호는 항상 확인해요.",
                     )
                     LiveModeChoice.CONFIRM_STEPS -> tr(
                         "Review every tap, swipe, text edit or Back before it runs.",
@@ -228,43 +236,65 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
     val editing by panel.editing.collectAsState()
     val level by panel.level.collectAsState()
     val speaking by panel.speaking.collectAsState()
+    val stepCount by panel.stepCount.collectAsState()
+    val activeApp by panel.activeApp.collectAsState()
     var draft by remember { mutableStateOf("") }
     fun edit(value: Boolean) {
         panel.editing.value = value
         focus(value)
     }
     val proposal by panel.proposal.collectAsState()
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(24.dp)
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         Column(
             Modifier
-                .widthIn(max = 520.dp)
+                .widthIn(max = 540.dp)
                 .fillMaxWidth()
                 .animateContentSize(LiquidSpring.merge())
-                .liquidGlass(shape = shape, cornerRadius = 26.dp, elevated = true, refract = true)
+                .liquidGlass(shape = shape, cornerRadius = 24.dp, elevated = true)
+                .hudCorners(length = 8.dp, strokeWidth = 1.dp)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LiveLiquidOrbMini(
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LiveDotMatrixOrbMini(
                     level = if (mic) level else 0f,
                     speaking = speaking,
                     asking = proposal != null,
                 )
                 Column(Modifier.weight(1f)) {
                     val stateTag = when {
-                        !mic -> tr("HOPE Live · muted", "HOPE Live · 음소거")
-                        speaking -> tr("HOPE speaking · interrupt anytime", "HOPE 응답 중 · 말하면 바로 중단")
-                        else -> "HOPE Live · Listening"
+                        !mic -> "HOPE // MUTED"
+                        speaking -> "HOPE // SPEAKING"
+                        stepCount > 0 -> "HOPE // STEP %02d".format(stepCount)
+                        else -> "HOPE // LISTENING"
                     }
-                    Text(stateTag, color = pu.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(status, color = pu.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, lineHeight = 15.sp)
+                    Text(
+                        stateTag,
+                        fontFamily = PuMono,
+                        color = pu.text,
+                        fontSize = 12.5.sp,
+                        letterSpacing = 0.8.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val telemetry = if (activeApp.isNotBlank()) "$status · $activeApp" else status
+                    Text(
+                        telemetry,
+                        fontFamily = PuMono,
+                        color = pu.textSub,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                    )
                 }
                 IconBtn(
                     if (mic) PuIcons.Mic else PuIcons.MicOff,
                     if (mic) tr("Mute", "마이크 끄기") else tr("Unmute", "마이크 켜기"),
                     { panel.mic.value = !mic },
-                    tint = if (mic) pu.accentText else pu.textSub,
+                    tint = if (mic) pu.text else pu.textSub,
                 )
                 if (proposal == null) IconBtn(
                     if (editing) PuIcons.Close else PuIcons.Lines,
@@ -287,7 +317,6 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
                     }
                 }
                 LaunchedEffect(Unit) {
-                    // Wait briefly for WindowManager to drop FLAG_NOT_FOCUSABLE before requesting IME on HyperOS 2.
                     delay(110)
                     runCatching { requester.requestFocus() }
                     keyboard?.show()
@@ -297,7 +326,7 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
                         draft,
                         { draft = it.take(1000) },
                         Modifier.weight(1f).focusRequester(requester),
-                        placeholder = { Text(tr("Type to HOPE (Hindi / Hinglish / EN)", "HOPE에 입력")) },
+                        placeholder = { Text(tr("Command HOPE (Hindi / Hinglish / EN)", "HOPE에 입력")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { sendTyped() }),
@@ -332,17 +361,28 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
     }
 }
 
+/** Monochrome dot-matrix mini orb inside the Live HUD dock. */
 @Composable
-private fun LiveLiquidOrbMini(level: Float, speaking: Boolean, asking: Boolean) {
-    val c = pu
-    var time by remember { mutableLongStateOf(0L) }
+private fun LiveDotMatrixOrbMini(level: Float, speaking: Boolean, asking: Boolean) {
+    val dark = pu.dark
+    var timeMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
-        while (true) withFrameMillis { time = it }
+        val start = withFrameMillis { it }
+        while (true) withFrameMillis { timeMs = it - start }
     }
-    val mode = when {
-        asking -> 3f
-        speaking -> 2f
-        else -> 1f
+    val dots = remember {
+        val out = ArrayList<Triple<Float, Float, Float>>()
+        val rings = 6
+        for (r in 1 until rings) {
+            val phi = (r.toFloat() / rings * PI).toFloat()
+            val sp = sin(phi); val cp = cos(phi)
+            val count = (12 * sp).toInt().coerceAtLeast(4)
+            for (i in 0 until count) {
+                val theta = (2.0 * PI * i / count).toFloat()
+                out.add(Triple(sp * cos(theta), cp, phi + theta))
+            }
+        }
+        out
     }
     Box(
         Modifier
@@ -350,57 +390,73 @@ private fun LiveLiquidOrbMini(level: Float, speaking: Boolean, asking: Boolean) 
             .clip(CircleShape)
             .background(
                 Brush.radialGradient(
-                    if (speaking) listOf(Color(0xFF6BA5FF), Color(0xFF2855C8))
-                    else listOf(Color(0xFF4BE8D8), Color(0xFF1D7A8A)),
+                    if (dark) listOf(Color(0xFF1A1A1E), Color(0xFF000000))
+                    else listOf(Color(0xFFFFFFFF), Color(0xFFE6E6EA)),
                 ),
             )
-            .border(1.dp, Color.White.copy(alpha = if (c.dark) 0.4f else 0.85f), CircleShape),
+            .border(1.dp, (if (dark) Color.White else Color.Black).copy(alpha = 0.34f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Api33MiniOrbCanvas(time, level, mode, c.dark)
+        Canvas(Modifier.fillMaxSize()) {
+            val rad = size.minDimension * 0.40f
+            val c = Offset(size.width * 0.5f, size.height * 0.5f)
+            val t = timeMs / 1000f
+            val ink = if (dark) Color.White else Color.Black
+            for ((dx, dy, ph) in dots) {
+                val speed = when {
+                    asking -> 5.5f
+                    speaking -> 7.0f
+                    else -> 3.6f
+                }
+                val amp = if (speaking) 0.55f + level * 0.45f else 0.35f + level * 0.65f
+                val w = (0.5f + 0.5f * sin(t * speed - ph)) * amp
+                val rDot = 1.05f + w * 1.35f
+                val scale = 1f + (w - 0.5f) * (0.10f + level * 0.16f)
+                drawCircle(
+                    color = ink.copy(alpha = (0.28f + 0.70f * w).coerceIn(0.20f, 0.98f)),
+                    radius = rDot,
+                    center = Offset(c.x + dx * rad * scale, c.y + dy * rad * scale),
+                )
+            }
         }
     }
 }
 
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
-@Composable
-private fun Api33MiniOrbCanvas(time: Long, level: Float, mode: Float, dark: Boolean) {
-    val shader = remember { runCatching { RuntimeShader(LiquidGlassShaders.LIQUID_ORB_AGSL) }.getOrNull() } ?: return
-    Canvas(Modifier.fillMaxSize()) {
-        shader.setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
-        shader.setFloatUniform("time", (time % 600_000L) / 1000f)
-        shader.setFloatUniform("voiceLevel", level)
-        shader.setFloatUniform("activeMode", mode)
-        shader.setFloatUniform("isDark", if (dark) 1f else 0f)
-        drawCircle(brush = ShaderBrush(shader))
-    }
-}
-
+/** Crisp monochrome sci-fi target reticle (red only for risky confirmation). */
 @Composable
 internal fun LiveMarker(panel: LivePanel) {
     val pointer by panel.pointer.collectAsState()
     val proposal by panel.proposal.collectAsState()
+    val dark = pu.dark
     LaunchedEffect(pointer) {
         val shown = pointer ?: return@LaunchedEffect
-        delay(2800)
+        delay(2200)
         panel.pointer.compareAndSet(shown, null)
     }
     val from = proposal?.start ?: pointer ?: return
     val to = proposal?.end
-    val color = if (proposal?.risky == true) pu.danger else Color(0xFF3CE3D6)
+    val primary = if (proposal?.risky == true) pu.danger else (if (dark) Color.White else Color.Black)
+    val halo = if (dark) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.85f)
     Canvas(Modifier.fillMaxSize()) {
         val a = Offset(from.x.toFloat(), from.y.toFloat())
-        drawCircle(Color.White.copy(alpha = 0.9f), 20.dp.toPx(), a, style = Stroke(6.dp.toPx()))
-        drawCircle(color, 20.dp.toPx(), a, style = Stroke(4.dp.toPx()))
+        val r = 18.dp.toPx()
+        val tick = 7.dp.toPx()
+        drawCircle(halo, r, a, style = Stroke(5.dp.toPx()))
+        drawCircle(primary, r, a, style = Stroke(2.2.dp.toPx()))
+        // Minimal precision crosshair ticks
+        drawLine(primary, Offset(a.x - r - tick, a.y), Offset(a.x - r + 2.dp.toPx(), a.y), 2.dp.toPx())
+        drawLine(primary, Offset(a.x + r - 2.dp.toPx(), a.y), Offset(a.x + r + tick, a.y), 2.dp.toPx())
+        drawLine(primary, Offset(a.x, a.y - r - tick), Offset(a.x, a.y - r + 2.dp.toPx()), 2.dp.toPx())
+        drawLine(primary, Offset(a.x, a.y + r - 2.dp.toPx()), Offset(a.x, a.y + r + tick), 2.dp.toPx())
         if (to != null) {
             val b = Offset(to.x.toFloat(), to.y.toFloat())
             val unit = (b - a) / (b - a).getDistance().coerceAtLeast(1f)
-            val wing = Offset(-unit.y, unit.x) * 9.dp.toPx()
-            val base = b - unit * 16.dp.toPx()
-            drawLine(color, a, b, 4.dp.toPx())
-            drawLine(color, base + wing, b, 4.dp.toPx())
-            drawLine(color, base - wing, b, 4.dp.toPx())
+            val wing = Offset(-unit.y, unit.x) * 8.dp.toPx()
+            val base = b - unit * 15.dp.toPx()
+            drawLine(halo, a, b, 5.dp.toPx())
+            drawLine(primary, a, b, 2.5.dp.toPx())
+            drawLine(primary, base + wing, b, 2.5.dp.toPx())
+            drawLine(primary, base - wing, b, 2.5.dp.toPx())
         }
     }
 }

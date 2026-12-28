@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -23,87 +24,145 @@ import androidx.compose.ui.unit.dp
 import com.phoneuse.ui.theme.pu
 
 /**
- * HOPE Liquid Glass surface: crisp translucency, specular rim, and zero background blur.
+ * HOPE Monochrome Sci-Fi Liquid Glass surface:
+ * Pure obsidian / pure white frosted glass with crisp directional specular edge rims
+ * and ZERO background blur anywhere.
  */
 @Composable
 fun Modifier.liquidGlass(
-    shape: Shape = RoundedCornerShape(26.dp),
-    @Suppress("UNUSED_PARAMETER") cornerRadius: Dp = 26.dp,
+    shape: Shape = RoundedCornerShape(24.dp),
+    @Suppress("UNUSED_PARAMETER") cornerRadius: Dp = 24.dp,
     elevated: Boolean = false,
     @Suppress("UNUSED_PARAMETER") refract: Boolean = false,
     tint: Color? = null,
 ): Modifier {
     val c = pu
     val dark = c.dark
+
     val baseFill = tint ?: if (dark) {
-        if (elevated) Color(0xE6181C26) else Color(0xD4141822)
+        if (elevated) Color(0xEB0D0D10) else Color(0xD608080A)
     } else {
-        if (elevated) Color(0xF0FFFFFF) else Color(0xE2FFFFFF)
+        if (elevated) Color(0xF2FFFFFF) else Color(0xE4F7F7F9)
     }
+
     val sheenBrush = remember(dark, elevated) {
         if (dark) {
             Brush.linearGradient(
-                listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.02f), Color(0xFF7CC8FF).copy(alpha = 0.07f)),
+                listOf(
+                    Color.White.copy(alpha = if (elevated) 0.13f else 0.08f),
+                    Color.White.copy(alpha = 0.02f),
+                    Color.White.copy(alpha = if (elevated) 0.06f else 0.03f),
+                ),
             )
         } else {
             Brush.linearGradient(
-                listOf(Color.White.copy(alpha = 0.65f), Color.White.copy(alpha = 0.15f), Color(0xFFD6E6FF).copy(alpha = 0.22f)),
+                listOf(
+                    Color.White.copy(alpha = 0.72f),
+                    Color.Black.copy(alpha = 0.02f),
+                    Color.White.copy(alpha = 0.45f),
+                ),
             )
         }
     }
+
     val rimBrush = remember(dark, elevated) {
         if (dark) {
             Brush.linearGradient(
-                listOf(Color.White.copy(alpha = 0.42f), Color(0xFF66B2FF).copy(alpha = 0.16f), Color.White.copy(alpha = 0.24f)),
+                listOf(
+                    Color.White.copy(alpha = if (elevated) 0.36f else 0.22f),
+                    Color.White.copy(alpha = 0.07f),
+                    Color.White.copy(alpha = if (elevated) 0.20f else 0.12f),
+                ),
             )
         } else {
             Brush.linearGradient(
-                listOf(Color.White.copy(alpha = 0.96f), Color(0xFFB5C7E6).copy(alpha = 0.45f), Color.White.copy(alpha = 0.78f)),
+                listOf(
+                    Color.Black.copy(alpha = if (elevated) 0.24f else 0.15f),
+                    Color.Black.copy(alpha = 0.05f),
+                    Color.Black.copy(alpha = if (elevated) 0.16f else 0.10f),
+                ),
             )
         }
     }
+
     val shadowMod = Modifier.dropShadow(
         shape,
         Shadow(
-            radius = if (elevated) 20.dp else 10.dp,
-            color = (if (dark) Color.Black else Color(0xFF162038)).copy(alpha = if (elevated) 0.28f else 0.11f),
+            radius = if (elevated) 18.dp else 10.dp,
+            color = Color.Black.copy(alpha = if (dark) (if (elevated) 0.46f else 0.28f) else (if (elevated) 0.12f else 0.07f)),
             offset = DpOffset(0.dp, if (elevated) 6.dp else 2.dp),
         ),
     )
+
     return this
         .then(shadowMod)
         .clip(shape)
         .background(baseFill)
         .background(sheenBrush)
-        .border(if (elevated) 1.2.dp else 1.dp, rimBrush, shape)
+        .border(if (elevated) 1.1.dp else 0.9.dp, rimBrush, shape)
 }
 
+/**
+ * Minimalist sci-fi HUD corner ticks drawn cleanly inside a glass container.
+ * Strictly monochrome (white on obsidian / black on white).
+ */
+@Composable
+fun Modifier.hudCorners(length: Dp = 10.dp, strokeWidth: Dp = 1.25.dp): Modifier {
+    val ink = if (pu.dark) Color.White.copy(alpha = 0.32f) else Color.Black.copy(alpha = 0.24f)
+    return drawWithContent {
+        drawContent()
+        val l = length.toPx()
+        val s = strokeWidth.toPx()
+        val inset = 8.dp.toPx()
+        val w = size.width
+        val h = size.height
+        if (w > inset * 2 + l && h > inset * 2 + l) {
+            // Top-left
+            drawLine(ink, Offset(inset, inset), Offset(inset + l, inset), s)
+            drawLine(ink, Offset(inset, inset), Offset(inset, inset + l), s)
+            // Top-right
+            drawLine(ink, Offset(w - inset, inset), Offset(w - inset - l, inset), s)
+            drawLine(ink, Offset(w - inset, inset), Offset(w - inset, inset + l), s)
+            // Bottom-left
+            drawLine(ink, Offset(inset, h - inset), Offset(inset + l, h - inset), s)
+            drawLine(ink, Offset(inset, h - inset), Offset(inset, h - inset - l), s)
+            // Bottom-right
+            drawLine(ink, Offset(w - inset, h - inset), Offset(w - inset - l, h - inset), s)
+            drawLine(ink, Offset(w - inset, h - inset), Offset(w - inset, h - inset - l), s)
+        }
+    }
+}
+
+/** Pure monochrome spatial backdrop (obsidian glass / matte white, subtle luminance depth, zero neon). */
 @Composable
 fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
-    val c = pu
-    val dark = c.dark
+    val dark = pu.dark
     Box(
         modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    if (dark) listOf(Color(0xFF0B0E14), Color(0xFF101521), Color(0xFF0A0D12))
-                    else listOf(Color(0xFFF5F8FD), Color(0xFFEEF3FA), Color(0xFFE7EFFA)),
+                    if (dark) listOf(Color(0xFF000000), Color(0xFF070709), Color(0xFF000000))
+                    else listOf(Color(0xFFFFFFFF), Color(0xFFF6F6F8), Color(0xFFF0F0F3)),
                 ),
             )
             .drawBehind {
-                val a = if (dark) Color(0xFF1B355E).copy(alpha = 0.40f) else Color(0xFFC3D8FF).copy(alpha = 0.42f)
-                val b = if (dark) Color(0xFF143C4A).copy(alpha = 0.30f) else Color(0xFFC8EFEA).copy(alpha = 0.34f)
-                drawCircle(Brush.radialGradient(listOf(a, Color.Transparent), Offset(size.width * 0.2f, size.height * 0.18f), size.maxDimension * 0.6f))
-                drawCircle(Brush.radialGradient(listOf(b, Color.Transparent), Offset(size.width * 0.85f, size.height * 0.82f), size.maxDimension * 0.6f))
+                val glow = if (dark) Color.White.copy(alpha = 0.055f) else Color.Black.copy(alpha = 0.035f)
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(glow, Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.20f),
+                        radius = size.maxDimension * 0.58f,
+                    ),
+                )
             },
     )
 }
 
-/** Blur is intentionally disabled across all windows per owner requirement. */
+/** Cross-window background blur is strictly disabled across all windows. */
 object WindowGlassHelper {
     fun applyCrossWindowBlur(
-        wm: WindowManager,
+        @Suppress("UNUSED_PARAMETER") wm: WindowManager,
         params: WindowManager.LayoutParams,
         @Suppress("UNUSED_PARAMETER") blurRadiusPx: Int = 0,
     ) {

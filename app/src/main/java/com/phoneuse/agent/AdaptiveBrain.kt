@@ -8,15 +8,31 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * On-device self-learning intelligence for HOPE (Boss / Aatmik Sharma).
- * Automatically learns Boss's language mix (Hindi/Hinglish/English), brevity,
- * time-of-day app habits, recurring action sequences, and explicit preferences,
- * then injects a compact high-signal profile into both Chat and Live Mode.
+ * On-device self-learning intelligence for HOPE (exclusively for Boss / Aatmik Sharma).
+ * Learns Boss's language mix (Hindi/Hinglish/English), pacing, apps by time of day,
+ * action chains, verified per-task recipes, and missed-tap label corrections—and feeds
+ * them back into both Chat and Live Mode so HOPE gets sharper after every task.
  */
 object AdaptiveBrain {
     private const val STATE_FILE = "brain.tsv"
     private const val MAX_PREFS = 40
     private const val MAX_CHAINS = 40
+    private const val MAX_RECIPES = 30
+    private const val MAX_CORRECTIONS = 30
+
+    data class TaskRecipe(
+        val app: String,
+        val intent: String,
+        val steps: String,
+        val hits: Int,
+    )
+
+    data class TapCorrection(
+        val app: String,
+        val failedHint: String,
+        val workingLabel: String,
+        val hits: Int,
+    )
 
     private val lock = Any()
     private var storageDir: File? = null
@@ -30,12 +46,11 @@ object AdaptiveBrain {
     private var hindiCount: Int = 0
     private var totalWords: Long = 0L
 
-    // "bucket:appLabel" -> count (buckets: morning, afternoon, evening, night)
     private val appTimeCounts = LinkedHashMap<String, Int>()
-    // "prevTool -> nextTool" -> count
     private val chainCounts = LinkedHashMap<String, Int>()
-    // Explicit learned habits/preferences
     private val preferences = ArrayList<String>()
+    private val recipes = ArrayList<TaskRecipe>()
+    private val corrections = ArrayList<TapCorrection>()
 
     @Volatile
     private var lastActionTag: String? = null
@@ -49,7 +64,7 @@ object AdaptiveBrain {
         "bhai", "bro", "yaar", "kar", "karo", "kardo", "kholo", "khol", "chalao", "chala",
         "bata", "batao", "sun", "suno", "haan", "nahi", "mat", "kya", "kaise", "abhi",
         "jaldi", "gaana", "gaane", "band", "padhai", "mera", "meri", "mere", "acha", "theek",
-        "bol", "bolo", "dekh", "dekho", "likh", "likho", "bhej", "bhejo", "bhai", "arre",
+        "bol", "bolo", "dekh", "dekho", "likh", "likho", "bhej", "bhejo", "arre", "ekdam",
     )
 
     fun init(dir: File) {
@@ -62,7 +77,6 @@ object AdaptiveBrain {
         }
     }
 
-    /** Call whenever Boss sends a typed or spoken command. */
     fun recordCommand(rawText: String) {
         if (!attached) return
         val text = clean(rawText)
@@ -82,7 +96,6 @@ object AdaptiveBrain {
                 hasHinglish -> hinglishCount++
                 else -> englishCount++
             }
-            // Auto-capture explicit preference hints like "remember I prefer ...", "always use ..."
             val lower = text.lowercase(Locale.US)
             if (lower.startsWith("always ") || lower.startsWith("remember ") ||
                 lower.contains("i prefer ") || lower.contains("mujhe pasand") ||
@@ -95,7 +108,6 @@ object AdaptiveBrain {
         }
     }
 
-    /** Call whenever HOPE successfully opens an app or executes a key tool. */
     fun recordToolUse(toolName: String, detail: String? = null) {
         if (!attached) return
         val cleanTool = clean(toolName)
@@ -126,7 +138,58 @@ object AdaptiveBrain {
         }
     }
 
-    /** Explicitly stores a learned habit or preference about Boss. */
+    /** Saves a verified task workflow so repeat commands succeed faster and accurately. */
+    fun recordTaskRecipe(app: String, intent: String, steps: String): Boolean {
+        val cApp = clean(app).take(50)
+        val cIntent = clean(intent).take(80)
+        val cSteps = clean(steps).take(180)
+        if (cIntent.length < 3 || cSteps.length < 3) return false
+        synchronized(lock) {
+            val idx = recipes.indexOfFirst {
+                it.app.equals(cApp, ignoreCase = true) && it.intent.equals(cIntent, ignoreCase = true)
+            }
+            val updated = if (idx >= 0) {
+                val old = recipes.removeAt(idx)
+                TaskRecipe(cApp, cIntent, cSteps, old.hits + 1)
+            } else {
+                TaskRecipe(cApp, cIntent, cSteps, 1)
+            }
+            recipes.add(updated)
+            if (recipes.size > MAX_RECIPES) {
+                recipes.subList(0, recipes.size - MAX_RECIPES).clear()
+            }
+            saveLocked()
+            _version.value += 1
+        }
+        return true
+    }
+
+    /** Records a missed-tap -> working-label correction so HOPE does not repeat the same mis-tap. */
+    fun recordMistakeCorrection(app: String, failedHint: String, workingLabel: String) {
+        if (!attached) return
+        val cApp = clean(app).take(50)
+        val cFail = clean(failedHint).take(60)
+        val cWork = clean(workingLabel).take(60)
+        if (cApp.isEmpty() || cFail.isEmpty() || cWork.isEmpty()) return
+        synchronized(lock) {
+            val idx = corrections.indexOfFirst {
+                it.app.equals(cApp, ignoreCase = true) && it.workingLabel.equals(cWork, ignoreCase = true)
+            }
+            val updated = if (idx >= 0) {
+                val old = corrections.removeAt(idx)
+                TapCorrection(cApp, cFail, cWork, old.hits + 1)
+            } else {
+                TapCorrection(cApp, cFail, cWork, 1)
+            }
+            corrections.add(updated)
+            if (corrections.size > MAX_CORRECTIONS) {
+                corrections.subList(0, corrections.size - MAX_CORRECTIONS).clear()
+            }
+            saveLocked()
+            _version.value += 1
+        }
+    }
+
     fun learnPreference(note: String): Boolean {
         val cleaned = clean(note).take(140)
         if (cleaned.length < 3) return false
@@ -148,6 +211,8 @@ object AdaptiveBrain {
             appTimeCounts.clear()
             chainCounts.clear()
             preferences.clear()
+            recipes.clear()
+            corrections.clear()
             lastActionTag = null
             lastActionAtMs = 0L
             storageDir?.let { runCatching { File(it, STATE_FILE).delete() } }
@@ -156,14 +221,20 @@ object AdaptiveBrain {
     }
 
     fun badgeText(): String = synchronized(lock) {
-        "$totalCommands cmds · ${preferences.size} habits"
+        "$totalCommands cmds · ${recipes.size} recipes · ${preferences.size} habits"
+    }
+
+    fun compactHudStatus(): String = synchronized(lock) {
+        "${recipes.size} RECIPES · ${preferences.size} HABITS"
     }
 
     /** Compact prompt section injected into Chat & Live Mode so HOPE continuously adapts to Boss. */
     fun promptBlock(): String = synchronized(lock) {
-        if (totalCommands == 0 && appTimeCounts.isEmpty() && preferences.isEmpty()) return ""
+        if (totalCommands == 0 && appTimeCounts.isEmpty() && preferences.isEmpty() && recipes.isEmpty() && corrections.isEmpty()) {
+            return ""
+        }
         val sb = StringBuilder()
-        sb.appendLine("Adaptive Intelligence (Auto-learned from Boss):")
+        sb.appendLine("Adaptive Playbook (Auto-learned from Boss):")
 
         val langPref = when {
             hinglishCount >= englishCount && hinglishCount >= hindiCount && hinglishCount > 0 ->
@@ -175,7 +246,7 @@ object AdaptiveBrain {
             else -> "Direct crisp English"
         }
         val avgWords = if (totalCommands > 0) (totalWords / totalCommands).toInt() else 0
-        val pacing = if (avgWords in 1..8) "ultra-concise rapid commands (reply fast, skip fluff)"
+        val pacing = if (avgWords in 1..8) "ultra-concise rapid commands (execute fast, skip fluff)"
         else "conversational & detailed when exploring"
         sb.appendLine("- Learned style ($totalCommands interactions): $langPref; command pacing is $pacing.")
 
@@ -187,6 +258,21 @@ object AdaptiveBrain {
             .map { "${it.key.substringAfter(':')} (${it.value}x)" }
         if (topNow.isNotEmpty()) {
             sb.appendLine("- Usual $bucket apps: ${topNow.joinToString(", ")}.")
+        }
+
+        if (recipes.isNotEmpty()) {
+            sb.appendLine("- Proven task recipes (reuse these exact working steps):")
+            recipes.sortedByDescending { it.hits }.take(6).forEach { r ->
+                val appTag = if (r.app.isNotBlank()) "[${r.app}] " else ""
+                sb.appendLine("  * $appTag${r.intent} => ${r.steps}")
+            }
+        }
+
+        if (corrections.isNotEmpty()) {
+            sb.appendLine("- Learned tap fixes (avoid past mis-taps):")
+            corrections.sortedByDescending { it.hits }.take(5).forEach { c ->
+                sb.appendLine("  * [${c.app}] avoid '${c.failedHint}' -> use tap_target '${c.workingLabel}'")
+            }
         }
 
         val topChains = chainCounts.entries
@@ -213,25 +299,34 @@ object AdaptiveBrain {
         val avg = if (totalCommands > 0) String.format(Locale.US, "%.1f", totalWords.toDouble() / totalCommands) else "0.0"
         sb.appendLine("Avg command length: $avg words")
         sb.appendLine()
+        sb.appendLine("[Learned Task Recipes (${recipes.size})]")
+        if (recipes.isEmpty()) {
+            sb.appendLine("(none saved yet — automatically saved after completed tasks)")
+        } else {
+            recipes.sortedByDescending { it.hits }.take(10).forEachIndexed { idx, r ->
+                sb.appendLine("  ${idx + 1}. [${r.app}] ${r.intent} (${r.hits}x) -> ${r.steps}")
+            }
+        }
+        sb.appendLine()
+        sb.appendLine("[Tap Accuracy Corrections (${corrections.size})]")
+        if (corrections.isEmpty()) {
+            sb.appendLine("(none recorded yet)")
+        } else {
+            corrections.sortedByDescending { it.hits }.take(8).forEach { c ->
+                sb.appendLine("  [${c.app}] ${c.failedHint} -> ${c.workingLabel} (${c.hits}x)")
+            }
+        }
+        sb.appendLine()
         sb.appendLine("[Top Apps by Time of Day]")
         if (appTimeCounts.isEmpty()) {
             sb.appendLine("(none learned yet)")
         } else {
-            appTimeCounts.entries.sortedByDescending { it.value }.take(10).forEach {
+            appTimeCounts.entries.sortedByDescending { it.value }.take(8).forEach {
                 sb.appendLine("  ${it.key} -> ${it.value}x")
             }
         }
         sb.appendLine()
-        sb.appendLine("[Frequent Action Chains]")
-        if (chainCounts.isEmpty()) {
-            sb.appendLine("(none learned yet)")
-        } else {
-            chainCounts.entries.sortedByDescending { it.value }.take(8).forEach {
-                sb.appendLine("  ${it.key} (${it.value}x)")
-            }
-        }
-        sb.appendLine()
-        sb.appendLine("[Learned Preferences (${preferences.size})]")
+        sb.appendLine("[Saved Preferences (${preferences.size})]")
         if (preferences.isEmpty()) {
             sb.appendLine("(none saved yet — tell HOPE 'always...' or 'remember I prefer...')")
         } else {
@@ -276,6 +371,18 @@ object AdaptiveBrain {
                 for (p in preferences) {
                     out.append("PREF\t").append(clean(p)).append('\n')
                 }
+                for (r in recipes) {
+                    out.append("RECIPE\t").append(clean(r.app)).append('\t')
+                        .append(clean(r.intent)).append('\t')
+                        .append(clean(r.steps)).append('\t')
+                        .append(r.hits.toString()).append('\n')
+                }
+                for (c in corrections) {
+                    out.append("FIX\t").append(clean(c.app)).append('\t')
+                        .append(clean(c.failedHint)).append('\t')
+                        .append(clean(c.workingLabel)).append('\t')
+                        .append(c.hits.toString()).append('\n')
+                }
             }
         }
     }
@@ -289,6 +396,8 @@ object AdaptiveBrain {
         appTimeCounts.clear()
         chainCounts.clear()
         preferences.clear()
+        recipes.clear()
+        corrections.clear()
         val file = storageDir?.let { File(it, STATE_FILE) } ?: return
         if (!file.isFile) return
         runCatching {
@@ -312,6 +421,14 @@ object AdaptiveBrain {
                     }
                     "PREF" -> if (parts.size >= 2 && parts[1].isNotBlank()) {
                         preferences.add(parts[1])
+                    }
+                    "RECIPE" -> if (parts.size >= 5) {
+                        val hits = parts[4].toIntOrNull() ?: 1
+                        recipes.add(TaskRecipe(parts[1], parts[2], parts[3], hits))
+                    }
+                    "FIX" -> if (parts.size >= 5) {
+                        val hits = parts[4].toIntOrNull() ?: 1
+                        corrections.add(TapCorrection(parts[1], parts[2], parts[3], hits))
                     }
                 }
             }

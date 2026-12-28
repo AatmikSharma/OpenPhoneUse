@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -35,8 +36,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** Full-duplex HOPE Jarvis Live service. Persists across app close until explicitly stopped. */
+/** Full-duplex HOPE Live service. Persists across app close until explicitly stopped. */
 class LiveService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
@@ -112,6 +114,7 @@ class LiveService : Service() {
                 job?.cancel()
             }
             val phoneAccess = runCatching { AndroidPhone.access(applicationContext, AppGraph.http) }.getOrNull()
+            val forceFrame = Channel<Unit>(Channel.CONFLATED)
             val screen = LiveScreen(
                 device = access.controller,
                 panel = panel,
@@ -119,6 +122,7 @@ class LiveService : Service() {
                 covered = { withContext(Dispatchers.Main.immediate) { overlay.isInDock(it.x, it.y) } },
                 appContext = applicationContext,
                 phone = phoneAccess,
+                onFrameDirty = { forceFrame.trySend(Unit) },
             )
             val audio = LiveAudio(applicationContext)
             launch {
@@ -143,7 +147,10 @@ class LiveService : Service() {
                                     panel.mic.collectLatest { enabled ->
                                         if (enabled) {
                                             audio.record(
-                                                onBargeIn = { panel.pointer.value = null },
+                                                onBargeIn = {
+                                                    panel.pointer.value = null
+                                                    screen.resetGoalState()
+                                                },
                                                 send = { send(LiveProtocol.media(it, false)) },
                                             )
                                         } else {
@@ -154,21 +161,30 @@ class LiveService : Service() {
                                 launch {
                                     for (text in panel.instructions) {
                                         AdaptiveBrain.recordCommand(text)
+                                        screen.resetGoalState()
                                         send(LiveProtocol.text(text))
                                     }
                                 }
                                 launch { audio.playback() }
-                                // Smart delta-driven frame streaming: instant on screen change, zero spam when idle!
+                                // Delta + instant post-action frame streaming
                                 while (isActive) {
-                                    screen.frame(onlyIfChanged = true) { send(LiveProtocol.media(it, true)) }
+                                    val forced = forceFrame.tryReceive().isSuccess
+                                    screen.frame(onlyIfChanged = !forced) { send(LiveProtocol.media(it, true)) }
                                     val rev = access.controller.screenRevision()
-                                    access.controller.awaitScreenChange(rev, 350L)
+                                    val wakeJob = launch { access.controller.awaitScreenChange(rev, 320L) }
+                                    withTimeoutOrNull(320L) {
+                                        if (forceFrame.tryReceive().isFailure) {
+                                            wakeJob.join()
+                                        }
+                                    }
+                                    wakeJob.cancel()
                                 }
                             }
                             override fun play(pcm: ByteArray) = audio.enqueue(pcm)
                             override fun interrupt() {
                                 audio.interrupt()
                                 panel.pointer.value = null
+                                screen.resetGoalState()
                             }
                             override suspend fun perform(call: LiveCall) = screen.perform(call)
                         },
@@ -193,7 +209,7 @@ class LiveService : Service() {
         )
         return Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_stat_phoneuse)
-            .setContentTitle("HOPE Jarvis Live")
+            .setContentTitle("HOPE Live")
             .setContentText(tr("Active in background — tap Stop anytime", "백그라운드 실행 중 — 언제든 종료"))
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, tr("Stop", "종료"), stop).build())

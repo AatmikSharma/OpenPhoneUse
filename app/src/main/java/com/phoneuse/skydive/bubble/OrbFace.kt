@@ -33,8 +33,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * HOPE's structured dot-matrix glass orb: many small dots arranged in a crisp sphere
- * that pulse and ripple smoothly when thinking or speaking.
+ * HOPE's monochrome sci-fi dot-matrix sphere orb:
+ * Organized 3D-projected rings of pure white/obsidian dots that pulse and ripple
+ * cleanly during thinking, speaking, and asking—zero neon colors, zero scatter.
  */
 @Composable
 internal fun OrbFace(
@@ -45,7 +46,7 @@ internal fun OrbFace(
     modifier: Modifier = Modifier,
     deformation: OrbDeformation = OrbDeformation.REST,
 ) {
-    val c = pu
+    val dark = pu.dark
     val working = state.running && state.busy
     val active = state.voice || working || asking
 
@@ -72,49 +73,49 @@ internal fun OrbFace(
             .graphicsLayer {
                 scaleX = sx
                 scaleY = sy
-                rotationZ = deformation.tiltDeg * 0.5f
+                rotationZ = deformation.tiltDeg * 0.45f
             }
             .size(size)
             .clip(CircleShape)
             .background(
                 Brush.radialGradient(
-                    if (c.dark) listOf(Color(0xE81C2436), Color(0xF20B0E14))
-                    else listOf(Color(0xF6FFFFFF), Color(0xEAE6EEF9)),
+                    if (dark) listOf(Color(0xF0141417), Color(0xFA000000))
+                    else listOf(Color(0xFAFFFFFF), Color(0xF0EAEAEF)),
                 ),
             )
-            .border(1.1.dp, Color.White.copy(alpha = if (c.dark) 0.36f else 0.85f), CircleShape),
+            .border(
+                1.1.dp,
+                Brush.linearGradient(
+                    if (dark) listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.28f))
+                    else listOf(Color.Black.copy(alpha = 0.28f), Color.Black.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.18f)),
+                ),
+                CircleShape,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val radius = this.size.minDimension * 0.42f
             val center = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
             val t = timeMs / 1000f
+            val dotInk = if (dark) Color.White else Color.Black
 
             for (dot in dots) {
-                val latPhase = dot.lat * 3.2f
+                val latPhase = dot.lat * 3.0f
                 val wave = when {
-                    asking -> 0.5f + 0.5f * sin(t * 4.5f - latPhase)
-                    state.voice -> 0.5f + 0.5f * sin(t * 7.0f - dot.lon * 2.0f) * (0.35f + loud * 1.4f)
-                    working -> 0.5f + 0.5f * cos(t * 5.2f - latPhase - dot.lon)
-                    else -> 0.5f + 0.5f * sin(t * 1.6f + latPhase) * 0.25f
+                    asking -> 0.5f + 0.5f * sin(t * 5.2f - latPhase)
+                    state.voice -> 0.5f + 0.5f * sin(t * 7.2f - dot.lon * 2.0f) * (0.38f + loud * 1.45f)
+                    working -> 0.5f + 0.5f * cos(t * 5.6f - latPhase - dot.lon)
+                    else -> 0.5f + 0.5f * sin(t * 1.6f + latPhase) * 0.22f
                 }.coerceIn(0f, 1f)
 
-                val radialBreath = if (active) 1f + (wave - 0.5f) * (0.07f + loud * 0.14f) else 1f
+                val radialBreath = if (active) 1f + (wave - 0.5f) * (0.06f + loud * 0.14f) else 1f
                 val px = center.x + dot.x * radius * radialBreath
                 val py = center.y + dot.y * radius * radialBreath
 
-                val depthScale = (0.55f + 0.45f * dot.z).coerceIn(0.45f, 1.15f)
-                val dotRadius = (1.6f + wave * (if (active) 2.2f else 0.8f)) * depthScale
-
-                val baseColor = when {
-                    asking -> Color(0xFFFFB56B)
-                    working -> Color(0xFF67A8FF)
-                    state.voice -> Color(0xFF47E5D4)
-                    c.dark -> Color(0xFFD6E4FF)
-                    else -> Color(0xFF1E293B)
-                }
-                val alpha = ((0.28f + 0.68f * wave) * depthScale).coerceIn(0.18f, 0.98f)
-                drawCircle(color = baseColor.copy(alpha = alpha), radius = dotRadius, center = Offset(px, py))
+                val depthScale = (0.50f + 0.50f * ((dot.z + 1f) * 0.5f)).coerceIn(0.42f, 1.05f)
+                val dotRadius = (1.5f + wave * (if (active) 2.1f else 0.7f)) * depthScale
+                val alpha = ((0.22f + 0.74f * wave) * depthScale).coerceIn(0.14f, 0.98f)
+                drawCircle(color = dotInk.copy(alpha = alpha), radius = dotRadius, center = Offset(px, py))
             }
         }
     }

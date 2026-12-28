@@ -86,8 +86,8 @@ data class PuColors(
 
 val LightPu = PuColors(
     dark = false,
-    bg = Color(0xFFF3F6FC),
-    surface = Color(0xD9FFFFFF),
+    bg = Color(0xFFFFFFFF),
+    surface = Color(0xE8FFFFFF),
     line = Color(0xFFEBEBED),
     lineSoft = Color(0xFFF1F1F4),
     inputBorder = Color(0xFFE4E4E8),
@@ -138,11 +138,11 @@ val LightPu = PuColors(
 
 val DarkPu = PuColors(
     dark = true,
-    bg = Color(0xFF0E1016),
-    surface = Color(0xCC1B1E28),
-    line = Color(0xFF303039),
-    lineSoft = Color(0xFF26262C),
-    inputBorder = Color(0xFF343436),
+    bg = Color(0xFF000000),
+    surface = Color(0xE60B0B0D),
+    line = Color(0xFF242428),
+    lineSoft = Color(0xFF1A1A1E),
+    inputBorder = Color(0xFF2C2C30),
     text = Color(0xFFF8F8F8),
     textSub = Color(0xFFACABB8),
     text2 = Color(0xFFD6D6DE),
@@ -184,8 +184,8 @@ val DarkPu = PuColors(
     memorySoft = Color(0xFF33241B),
     memoryText = Color(0xFFF3DDD0),
     guessBg = Color(0xFF2E2717),
-    skyTop = Color(0xFF19191A),
-    skyMid = Color(0xFF19191A),
+    skyTop = Color(0xFF000000),
+    skyMid = Color(0xFF000000),
 )
 
 val LocalPu = staticCompositionLocalOf { LightPu }

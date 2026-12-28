@@ -85,8 +85,8 @@ fun Modifier.floating(shape: Shape, strong: Boolean = false): Modifier =
     if (pu.dark) {
         border(1.dp, pu.line, shape)
     } else {
-        dropShadow(shape, Shadow(radius = if (strong) 32.dp else 18.dp, color = Color(0xFF1A2233).copy(alpha = if (strong) 0.16f else 0.09f), offset = DpOffset(0.dp, if (strong) 10.dp else 4.dp)))
-            .dropShadow(shape, Shadow(radius = 2.dp, color = Color(0xFF1A2233).copy(alpha = 0.06f), offset = DpOffset(0.dp, 1.dp)))
+        dropShadow(shape, Shadow(radius = if (strong) 32.dp else 18.dp, color = Color.Black.copy(alpha = if (strong) 0.16f else 0.09f), offset = DpOffset(0.dp, if (strong) 10.dp else 4.dp)))
+            .dropShadow(shape, Shadow(radius = 2.dp, color = Color.Black.copy(alpha = 0.06f), offset = DpOffset(0.dp, 1.dp)))
     }
 
 /** Lets scrolling content dissolve into the page under a title and above the tab bar instead of being cut off. */

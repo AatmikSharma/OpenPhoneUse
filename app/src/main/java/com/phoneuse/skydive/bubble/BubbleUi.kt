@@ -144,8 +144,8 @@ private fun Modifier.flat(shape: Shape): Modifier =
     if (pu.dark) {
         border(1.dp, pu.line, shape)
     } else {
-        dropShadow(shape, Shadow(radius = 18.dp, color = Color(0xFF1D1834).copy(alpha = 0.10f), offset = DpOffset(0.dp, 4.dp)))
-            .dropShadow(shape, Shadow(radius = 3.dp, color = Color(0xFF19172A).copy(alpha = 0.06f), offset = DpOffset(0.dp, 1.dp)))
+        dropShadow(shape, Shadow(radius = 18.dp, color = Color.Black.copy(alpha = 0.10f), offset = DpOffset(0.dp, 4.dp)))
+            .dropShadow(shape, Shadow(radius = 3.dp, color = Color.Black.copy(alpha = 0.06f), offset = DpOffset(0.dp, 1.dp)))
     }
 
 @Composable
@@ -209,7 +209,7 @@ private fun Panel(state: BubbleState, direction: LayoutDirection, width: Dp, max
             orb(44.dp)
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text("Skydive", Modifier.semantics { heading() }, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                    Text("HOPE", Modifier.semantics { heading() }, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                     when {
                         state.voice -> Text(tr("Listening", "듣고 있어요"), fontSize = 13.sp, lineHeight = 18.sp, color = c.textSub, maxLines = 1)
                         state.running -> Text(state.status, fontSize = 13.sp, lineHeight = 18.sp, color = c.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
