@@ -3,6 +3,7 @@ package com.phoneuse
 import android.app.Application
 import com.phoneuse.agent.AdaptiveBrain
 import com.phoneuse.agent.HopeMemoryStore
+import com.phoneuse.live.VoiceAuthEngine
 import com.phoneuse.agent.StepProfiler
 import com.phoneuse.app.AppGraph
 import com.phoneuse.i18n.Lang
@@ -15,6 +16,7 @@ class PhoneUseApp : Application() {
         StepProfiler.init(File(filesDir, "step_profiler"))
         AdaptiveBrain.init(File(filesDir, "adaptive_brain"))
         HopeMemoryStore.init(File(filesDir, "hope_memory"))
+        VoiceAuthEngine.init(File(filesDir, "voice_auth"))
         updateLanguage(resources.configuration)
         // OSM tile policy: identify the app; keep tiles in the cache dir (no storage permission needed).
         Configuration.getInstance().apply {

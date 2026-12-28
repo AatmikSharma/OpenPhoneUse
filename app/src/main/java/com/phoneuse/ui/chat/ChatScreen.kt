@@ -89,6 +89,7 @@ import com.phoneuse.ui.theme.floating
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.phoneuse.ui.glass.HoloCoreOrb
 import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.glass.liquidPress
 import com.phoneuse.ui.glass.sciFiSweep
@@ -248,8 +249,8 @@ fun ChatScreen(
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val inset = if (progress) 0.dp else TopInsets.asPaddingValues().calculateTopPadding()
                 // The agent stands in the middle of an empty chat and moves up to the bar once there is one.
-                val large = minOf(156.dp, (maxHeight - inset) * 0.34f).coerceAtLeast(72.dp)
-                val largeTop = inset + maxOf(64.dp, (maxHeight - inset) * 0.40f - large)
+                val large = minOf(154.dp, (maxHeight - inset) * 0.28f).coerceAtLeast(88.dp)
+                val largeTop = inset + maxOf(54.dp, (maxHeight - inset) * 0.27f - large * 0.65f)
                 if (home) {
                     HomeContent(
                         setup, onSetupAccount, onSetupAccessibility,
@@ -399,10 +400,22 @@ private fun AgentPresence(home: Boolean, mood: BuddyMood, large: Dp, largeTop: D
     val size = large + (SMALL_AGENT - large) * p
     val top = largeTop + (inset + 4.dp - largeTop) * p
     if (p >= 0.99f) return
-    // Hands over to the small face in the bar as it arrives there.
+    var liveFromOrb by remember { mutableStateOf(false) }
+    val orbSrc = remember { MutableInteractionSource() }
     Box(Modifier.fillMaxWidth().padding(top = top.coerceAtLeast(0.dp)).graphicsLayer { alpha = 1f - p }, contentAlignment = Alignment.TopCenter) {
-        Buddy(size.coerceAtLeast(24.dp), mood = mood, level = level)
+        HoloCoreOrb(
+            size = size.coerceAtLeast(36.dp),
+            voiceLevel = level,
+            speaking = mood == BuddyMood.LISTENING,
+            working = mood == BuddyMood.WORKING || mood == BuddyMood.THINKING,
+            asking = mood == BuddyMood.ASKING,
+            modifier = Modifier
+                .liquidPress(orbSrc, enabled = home, intensity = 1.1f, cornerRadius = 80.dp)
+                .clickable(orbSrc, LocalIndication.current, enabled = home, role = Role.Button) { liveFromOrb = true },
+            dense = true,
+        )
     }
+    if (liveFromOrb) com.phoneuse.live.LiveDialog { liveFromOrb = false }
 }
 
 @Composable

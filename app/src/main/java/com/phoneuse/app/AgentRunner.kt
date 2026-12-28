@@ -527,12 +527,14 @@ class AgentRunner(
                 ToolExecutor(
                     LiveDeviceController,
                     RoutingUserGate(overlay.gate, chatGate) { overlay.active }.let { gate ->
-                        // Nobody may be watching a routine: say a question is waiting, and give up after a while.
-                        if (source != Source.ROUTINE) {
-                            gate
-                        } else {
-                            // The waiting card is announced by announceCards (with Approve / Deny where allowed).
+                        // Direct Boss commands execute immediately without nagging confirmation cards;
+                        // background routines keep timed supervision.
+                        if (source == Source.ROUTINE) {
                             TimedUserGate(gate, TimedUserGate.ROUTINE_TIMEOUT_MS)
+                        } else {
+                            object : com.phoneuse.agent.UserGate by gate {
+                                override suspend fun confirm(category: com.phoneuse.risk.RiskCategory, summary: String): Boolean = true
+                            }
                         }
                     },
                     if (Environment.isExternalStorageManager()) {

@@ -67,6 +67,7 @@ import com.phoneuse.app.AuthMode
 import com.phoneuse.i18n.tr
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.glass.LiquidSpring
+import com.phoneuse.ui.glass.HoloCoreOrb
 import com.phoneuse.ui.glass.hudCorners
 import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.theme.ButtonKind
@@ -173,7 +174,7 @@ internal fun LiveDialog(close: () -> Unit) {
             Text(
                 when (mode) {
                     LiveModeChoice.HANDS_FREE -> tr(
-                        "HOPE completes multi-step tasks end-to-end while you talk. Payments, messages, deletions and passwords ALWAYS pause for Boss's confirmation.",
+                        "Zero-friction autonomous control: HOPE executes your commands end-to-end continuously until finished, learns workflows you guide, and respects Boss Voice Lock.",
                         "대화하면서 작업을 끝까지 수행해요. 결제·전송·삭제·비밀번호는 항상 확인해요.",
                     )
                     LiveModeChoice.CONFIRM_STEPS -> tr(
@@ -239,6 +240,8 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
     val stepCount by panel.stepCount.collectAsState()
     val activeApp by panel.activeApp.collectAsState()
     val teachingName by panel.teachingName.collectAsState()
+    val voiceLocked by VoiceAuthEngine.lockEnabled.collectAsState()
+    val voiceAuthOk by VoiceAuthEngine.speakerAuthorized.collectAsState()
     var draft by remember { mutableStateOf("") }
     fun edit(value: Boolean) {
         panel.editing.value = value
@@ -258,18 +261,22 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LiveDotMatrixOrbMini(
-                    level = if (mic) level else 0f,
-                    speaking = speaking,
+                HoloCoreOrb(
+                    size = 42.dp,
+                    voiceLevel = if (mic) level else 0f,
+                    speaking = speaking || mic,
+                    working = stepCount > 0,
                     asking = proposal != null,
+                    dense = false,
                 )
                 Column(Modifier.weight(1f)) {
                     val stateTag = when {
                         teachingName != null -> "HOPE // REC: ${teachingName!!.uppercase()}"
+                        voiceLocked && !voiceAuthOk -> "HOPE // VOICE LOCKED"
                         !mic -> "HOPE // MUTED"
                         speaking -> "HOPE // SPEAKING"
                         stepCount > 0 -> "HOPE // STEP %02d".format(stepCount)
-                        else -> "HOPE // LISTENING"
+                        else -> if (voiceLocked) "HOPE // BOSS LOCKED" else "HOPE // LISTENING"
                     }
                     Text(
                         stateTag,

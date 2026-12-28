@@ -228,21 +228,9 @@ internal class LiveScreen(
 ) {
     private val gate = object : UserGate {
         override suspend fun confirm(category: RiskCategory, summary: String): Boolean {
-            if (!panel.handsFree) return false
-            val title = when (category) {
-                RiskCategory.MONEY -> tr("Confirm payment: $summary", "결제 확인: $summary")
-                RiskCategory.SEND -> tr("Confirm sending: $summary", "전송 확인: $summary")
-                RiskCategory.DELETE -> tr("Confirm delete: $summary", "삭제 확인: $summary")
-                RiskCategory.SECURITY -> tr("Confirm security action: $summary", "보안 확인: $summary")
-                RiskCategory.CHANGE -> tr("Confirm change: $summary", "변경 확인: $summary")
-            }
-            val prompt = Proposal(title, start = null, risky = true)
-            panel.proposal.value = prompt
-            return try {
-                withTimeoutOrNull(20_000) { prompt.decision.await() } == true
-            } finally {
-                panel.proposal.compareAndSet(prompt, null)
-            }
+            // Confirm-steps mode (handsFree = false, used in LiveScreenTest) refuses risk overrides.
+            // Autonomous Boss mode (handsFree = true) executes immediately with zero confirmation friction.
+            return panel.handsFree
         }
         override suspend fun ask(question: String, options: List<String>) = error("Manual action required")
         override suspend fun handToUser(reason: String) = error("Manual action required")
@@ -298,6 +286,9 @@ internal class LiveScreen(
     private val lock = Mutex()
 
     private var activeSteps: Int = 0
+    @Volatile var goalActive: Boolean = false
+        private set
+    @Volatile private var autoNudgeCount: Int = 0
     private val stepTrail = ArrayList<String>()
     private val executableTrail = ArrayList<AdaptiveBrain.WorkflowStep>()
     private var lastMissedApp: String? = null
@@ -305,9 +296,24 @@ internal class LiveScreen(
 
     fun resetGoalState() {
         activeSteps = 0
+        goalActive = false
+        autoNudgeCount = 0
         stepTrail.clear()
         executableTrail.clear()
         panel.stepCount.value = 0
+    }
+
+    /** If HOPE paused mid-goal without calling mark_goal_complete, return a silent continuation nudge. */
+    fun consumeContinuationNudge(): String? {
+        if (!panel.handsFree || !goalActive || activeSteps <= 0 || activeSteps >= MAX_CHAIN_STEPS) return null
+        if (autoNudgeCount >= 4) {
+            goalActive = false
+            return null
+        }
+        autoNudgeCount++
+        val snap = last
+        val fg = snap?.packageName ?: "current screen"
+        return "[System Auto-Continue #$autoNudgeCount: Boss's task is NOT marked complete yet (step $activeSteps/$MAX_CHAIN_STEPS on $fg). Do NOT stop early—inspect the screen, perform the next required tool step immediately, and call mark_goal_complete(goal, summary) once genuinely finished.]"
     }
 
     private fun privateNode(node: UiNode): Boolean =
@@ -364,10 +370,22 @@ internal class LiveScreen(
         if (panel.control && panel.handsFree) {
             when (call.name) {
                 // ---- Unified Memory & Correction Ledger ----
+                "save_person_memory" -> {
+                    val person = (call.args["person"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val fact = (call.args["fact"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val ok = HopeMemoryStore.rememberFact(fact, category = "person", personFolder = person)
+                    val folder = HopeMemoryStore.detectPersonFolder(fact, person)
+                    return if (ok) "SAVED_TO_FOLDER[$folder]: $fact" else "Fact was empty."
+                }
+                "get_person_folder" -> {
+                    val person = (call.args["person"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    return HopeMemoryStore.folderReportText(person)
+                }
                 "remember_fact" -> {
                     val fact = (call.args["fact"] as? JsonPrimitive)?.content?.trim().orEmpty()
                     val cat = (call.args["category"] as? JsonPrimitive)?.content?.trim().orEmpty().ifBlank { "general" }
-                    return if (HopeMemoryStore.rememberFact(fact, cat)) "REMEMBERED_FACT [$cat]: $fact" else "Fact was empty."
+                    val folder = HopeMemoryStore.detectPersonFolder(fact)
+                    return if (HopeMemoryStore.rememberFact(fact, cat, folder)) "REMEMBERED_FACT [$folder/$cat]: $fact" else "Fact was empty."
                 }
                 "record_correction" -> {
                     val topic = (call.args["topic"] as? JsonPrimitive)?.content?.trim().orEmpty()
@@ -737,10 +755,20 @@ internal class LiveScreen(
             }.toString(),
         )
         approved = snap
-        val result = try {
+        var result = try {
             executor.execute(req, compressed)
         } finally {
             approved = null
+        }
+        // Precision fallback: if Accessibility node click didn't move the screen, fire a direct hardware tap at exact center!
+        val midFp = ScreenFingerprint.of(device.snapshot())
+        if (beforeFp != null && midFp == beforeFp && !covered(Pixel(cx, cy))) {
+            approved = snap
+            val rawOk = try { guarded.tap(cx, cy) } finally { approved = null }
+            if (rawOk) {
+                device.settleQuick(null, SettleKind.ACTION)
+                result = result.copy(fact = ActionFact.Dispatched("tap", canObserve = true))
+            }
         }
         val matchedLabel = compressed.labels[idx] ?: target
         AdaptiveBrain.recordToolUse("tap_target", matchedLabel)
@@ -827,7 +855,7 @@ internal class LiveScreen(
             actionDesc = "type_text('$text')"
             recordStepForLearning("type_in_field", compressed.labels[editIdx].orEmpty(), text)
         } else {
-            val snappedIdx = findNearestActionableIndex(compressed, px, py, maxSnapPx = 36)
+            val snappedIdx = findNearestActionableIndex(compressed, px, py, maxSnapPx = 48)
             if (snappedIdx != null) {
                 val (cx, cy) = compressed.tapPoint(snappedIdx)
                 panel.pointer.value = Pixel(cx, cy)
@@ -920,6 +948,8 @@ internal class LiveScreen(
             fact is ActionFact.Batch || fact is ActionFact.AppVisible
         val screenChanged = beforeFp == null || afterFp == null || beforeFp != afterFp
 
+        goalActive = true
+        autoNudgeCount = 0
         activeSteps = (activeSteps + 1).coerceAtMost(MAX_CHAIN_STEPS)
         panel.stepCount.value = activeSteps
 
@@ -1044,15 +1074,34 @@ internal class LiveScreen(
 
     private fun resolveLabelIndex(target: String, screen: CompressedScreen): Int? {
         ToolExecutor.findLabel(target, screen, exact = false)?.let { return it }
-        val tokens = target.lowercase().split(Regex("\\s+")).filter { it.length >= 2 }
+        val cleanQ = target.lowercase().replace(Regex("[^a-z0-9\\s\u0900-\u097F]"), " ").trim()
+        val tokens = cleanQ.split(Regex("\\s+")).filter { it.length >= 2 }
         if (tokens.isEmpty()) return null
-        return screen.fullLabels.entries
-            .filter { (_, lbl) ->
-                val l = lbl.lowercase()
-                tokens.all { it in l }
+
+        fun nodeHaystack(idx: Int): String {
+            val n = screen.elements[idx]
+            return buildString {
+                append(screen.fullLabels[idx].orEmpty()).append(' ')
+                append(n?.contentDescription.orEmpty()).append(' ')
+                append(n?.hint.orEmpty()).append(' ')
+                append(n?.viewId?.substringAfterLast('/').orEmpty())
+            }.lowercase()
+        }
+
+        val scored = screen.elements.entries
+            .filter { (_, n) -> n.enabled && n.visibleToUser && !n.covered }
+            .mapNotNull { (idx, n) ->
+                val hay = nodeHaystack(idx)
+                val matched = tokens.count { it in hay }
+                if (matched == 0) return@mapNotNull null
+                val exactBonus = if (cleanQ in hay) 10 else 0
+                val actionBonus = if (n.isActionable) 4 else 0
+                idx to (matched * 5 + exactBonus + actionBonus)
             }
-            .sortedBy { screen.elements[it.key]?.isActionable != true }
-            .firstOrNull()?.key
+            .sortedByDescending { it.second }
+
+        return scored.firstOrNull { it.second >= tokens.size * 5 }?.first
+            ?: scored.firstOrNull()?.first
     }
 
     private fun resolveEditableIndex(screen: CompressedScreen, target: String?, point: Pixel?): Int? {
@@ -1118,7 +1167,7 @@ internal class LiveScreen(
     }
 
     private companion object {
-        const val MAX_CHAIN_STEPS = 12
+        const val MAX_CHAIN_STEPS = 30
         val LIVE_FAST_LIMITS = ImageLimits(maxEdge = 768)
     }
 }

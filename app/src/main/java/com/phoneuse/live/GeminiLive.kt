@@ -42,7 +42,7 @@ internal object LiveProtocol {
     private val STRING_FIELDS = setOf(
         "text", "risk", "direction", "name", "query", "target", "uri", "key",
         "action", "value", "label", "note", "actions_json", "goal", "summary",
-        "workflow_name", "trigger_phrase", "fact", "category", "topic", "correction",
+        "workflow_name", "trigger_phrase", "fact", "category", "topic", "correction", "person",
     )
     private val BOOL_FIELDS = setOf("submit", "zoom_in")
 
@@ -162,6 +162,8 @@ internal object LiveProtocol {
                                 add(declaration("mark_goal_complete", "Call ONLY after verifying on screen that Boss's entire multi-step task is genuinely finished. Automatically saves the working steps.", "goal", "summary"))
 
                                 // Unified Cross-Session Memory & Corrections
+                                add(declaration("save_person_memory", "Save a fact, preference, or trait directly into a specific person's dedicated Memory Folder (e.g. Brother, Sister, Mom, Dad, Aaradhya, Boss, or any friend's name).", "person", "fact"))
+                                add(declaration("get_person_folder", "Open and read all memories stored in a specific person's folder (e.g. Brother, Sister, Mom, Dad, Family).", "person"))
                                 add(declaration("remember_fact", "Permanently save an important fact, detail, or context Boss mentioned.", "fact", "category"))
                                 add(declaration("record_correction", "Save an explicit correction from Boss so HOPE never repeats the mistake.", "topic", "correction"))
                                 add(declaration("recall_memory", "Search HOPE's unified long-term memory, correction ledger, and past Chat/Live conversations.", "query"))
@@ -221,6 +223,7 @@ internal suspend fun connectLive(
     resumptionHandle: String? = null,
     onResumptionHandle: (String) -> Unit = {},
     onTranscript: (role: String, text: String) -> Unit = { _, _ -> },
+    onTurnComplete: (send: (String) -> Unit) -> Unit = {},
 ): Unit = coroutineScope {
     val incoming = Channel<String>(64)
     val listener = object : WebSocketListener() {
@@ -271,6 +274,10 @@ internal suspend fun connectLive(
             content?.get("outputTranscription")?.jsonObject?.get("text")?.jsonPrimitive?.content
                 ?.takeIf { it.isNotBlank() }?.let { onTranscript("HOPE", it) }
 
+            val turnDone = content?.get("turnComplete")?.jsonPrimitive?.booleanOrNull == true
+            if (turnDone && pending?.second?.isCompleted != false) {
+                onTurnComplete(::send)
+            }
             val interrupted = content?.get("interrupted")?.jsonPrimitive?.booleanOrNull == true
             val cancelled = event["toolCallCancellation"]?.jsonObject?.get("ids")?.jsonArray.orEmpty()
             if (interrupted || cancelled.any { it.jsonPrimitive.content == pending?.first }) {

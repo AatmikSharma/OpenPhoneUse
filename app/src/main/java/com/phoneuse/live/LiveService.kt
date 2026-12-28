@@ -183,6 +183,11 @@ class LiveService : Service() {
                                     HopeMemoryStore.recordTurn("LIVE", role, text)
                                     if (role == "BOSS") AdaptiveBrain.recordCommand(text)
                                 },
+                                onTurnComplete = { sendFn ->
+                                    screen.consumeContinuationNudge()?.let { nudge ->
+                                        runCatching { sendFn(LiveProtocol.text(nudge)) }
+                                    }
+                                },
                                 peer = object : LivePeer {
                                     override suspend fun stream(send: (String) -> Unit) = coroutineScope {
                                         if (!isResuming) {

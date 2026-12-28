@@ -46,7 +46,10 @@ import com.phoneuse.app.QuietHours
 import com.phoneuse.app.SettingsStore
 import com.phoneuse.app.ThemeMode
 import com.phoneuse.i18n.tr
+import com.phoneuse.live.VoiceAuthEngine
 import com.phoneuse.ui.chat.DeleteDialog
+import com.phoneuse.ui.chat.MemoryVaultDialog
+import com.phoneuse.ui.chat.VoiceLockDialog
 import com.phoneuse.ui.theme.BodyText
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.PuButton
@@ -215,8 +218,13 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
     val profilerBadge = remember(profilerVersion) { StepProfiler.badgeText() }
     val brainVersion by AdaptiveBrain.version.collectAsState()
     val memVersion by HopeMemoryStore.version.collectAsState()
+    val voiceLocked by VoiceAuthEngine.lockEnabled.collectAsState()
+    val voiceEnrolled by VoiceAuthEngine.enrolled.collectAsState()
     var brainOpen by remember { mutableStateOf(false) }
+    var vaultOpen by remember { mutableStateOf(false) }
+    var voiceLockOpen by remember { mutableStateOf(false) }
     val brainBadge = remember(brainVersion, memVersion) { AdaptiveBrain.badgeText() }
+    val voiceBadge = remember(voiceLocked, voiceEnrolled) { VoiceAuthEngine.statusBadge() }
     SettingsPage(tr("Advanced", "고급"), onBack, modifier) {
         Group(Modifier.padding(top = 6.dp)) {
             SwitchRow(PuIcons.Gear, tr("Show diagnostic controls", "진단 도구 표시"),
@@ -240,6 +248,22 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
                 sub = tr("Taught workflows, task recipes, correction ledger & unified memory", "학습된 워크플로우, 작업 레시피 및 통합 기억"),
                 mono = true,
             )
+            NavRow(
+                PuIcons.Person,
+                tr("Person Memory Vault", "인물별 기억 폴더"),
+                "${HopeMemoryStore.listFolders().size} folders",
+                onClick = { vaultOpen = true },
+                sub = tr("Auto-sorted folders for Boss, Mom, Dad, Brother, Sister & friends", "가족·친구별로 자동 정리되는 기억 폴더"),
+                mono = true,
+            )
+            NavRow(
+                PuIcons.Lock,
+                tr("Boss Voiceprint Lock", "보스 음성 잠금"),
+                voiceBadge,
+                onClick = { voiceLockOpen = true },
+                sub = tr("Enroll Boss's voice so HOPE responds only to you in Live Mode", "보스의 목소리만 인식하도록 등록해요"),
+                mono = true,
+            )
             NavRow(PuIcons.Gear, tr("App info in Android settings", "Android 앱 정보"), null, onClick = { Permissions.openAppDetails(context) },
                 sub = tr("Storage, battery use, force stop", "저장공간, 배터리 사용량, 강제 종료"))
         }
@@ -252,6 +276,8 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
     }
     if (profilerOpen) StepProfilerDialog(profilerVersion) { profilerOpen = false }
     if (brainOpen) AdaptiveBrainDialog(brainVersion) { brainOpen = false }
+    if (vaultOpen) MemoryVaultDialog { vaultOpen = false }
+    if (voiceLockOpen) VoiceLockDialog { voiceLockOpen = false }
 }
 
 @Composable

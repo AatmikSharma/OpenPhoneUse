@@ -110,6 +110,7 @@ internal class LiveAudio(private val context: Context? = null) {
                 agc?.enabled = true
             }
 
+            VoiceAuthEngine.resetLiveWindow()
             recorder.startRecording()
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
 
@@ -149,7 +150,12 @@ internal class LiveAudio(private val context: Context? = null) {
                         }
                     }
 
-                    send(chunk.copyOf(n))
+                    if (VoiceAuthEngine.shouldAllowChunk(chunk, n, rms)) {
+                        send(chunk.copyOf(n))
+                    } else {
+                        // Gate non-Boss speech cleanly so HOPE responds only to Boss's enrolled voice
+                        send(ByteArray(n))
+                    }
                 } else {
                     delay(3)
                 }
