@@ -7,6 +7,9 @@ import com.phoneuse.agent.ActionFact
 import com.phoneuse.agent.AdaptiveBrain
 import com.phoneuse.agent.DeviceController
 import com.phoneuse.agent.GlobalAction
+import com.phoneuse.agent.DirectActionEngine
+import com.phoneuse.agent.EmotionEngine
+import com.phoneuse.agent.FeatureForge
 import com.phoneuse.agent.HopeMemoryStore
 import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.agent.PhoneAccess
@@ -14,6 +17,7 @@ import com.phoneuse.agent.SettleKind
 import com.phoneuse.agent.ToolExecutor
 import com.phoneuse.agent.UserGate
 import com.phoneuse.agent.resolveRevancedMusicPackage
+import com.phoneuse.app.AppGraph
 import com.phoneuse.i18n.tr
 import com.phoneuse.model.InputItem
 import com.phoneuse.risk.RiskCategory
@@ -399,6 +403,91 @@ internal class LiveScreen(
                 "learn_preference" -> {
                     val note = (call.args["note"] as? JsonPrimitive)?.content?.trim().orEmpty()
                     return if (AdaptiveBrain.learnPreference(note)) "SAVED_PREFERENCE: $note" else "Preference note was empty."
+                }
+
+                // ---- Direct Silent Zero-App-Opening Tools ----
+                "direct_media_key" -> {
+                    val act = (call.args["action"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val ctx = appContext ?: return "Context unavailable."
+                    AdaptiveBrain.recordToolUse("direct_media_key", act)
+                    return DirectActionEngine.sendBackgroundMediaKey(ctx, act)
+                }
+                "web_search_instant" -> {
+                    val q = (call.args["query"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    AdaptiveBrain.recordToolUse("web_search_instant", q.take(28))
+                    return DirectActionEngine.webSearchInstant(AppGraph.http, q)
+                }
+                "quick_calculate" -> {
+                    val expr = (call.args["expression"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    return DirectActionEngine.evaluateMath(expr)
+                }
+                "system_diagnostics" -> {
+                    val ctx = appContext ?: return "Context unavailable."
+                    return DirectActionEngine.formatDiagnostics(ctx)
+                }
+                "clipboard_tool" -> {
+                    val ctx = appContext ?: return "Context unavailable."
+                    val act = (call.args["action"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val txt = (call.args["text"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    return DirectActionEngine.clipboardAction(ctx, act, txt)
+                }
+                "focus_mode" -> {
+                    val ctx = appContext ?: return "Context unavailable."
+                    val sec = (call.args["seconds"] as? JsonPrimitive)?.intOrNull ?: 0
+                    val msg = DirectActionEngine.activateFocusShield(ctx, mediaPct = 25)
+                    if (sec > 0) {
+                        val req = InputItem.FunctionCall(call.id, "set_timer", buildJsonObject { put("seconds", sec); put("label", "HOPE Focus") }.toString())
+                        executor.execute(req, null)
+                        return "$msg Timer started for ${sec / 60}m ${sec % 60}s."
+                    }
+                    return msg
+                }
+                "morning_briefing" -> {
+                    val ctx = appContext ?: return "Context unavailable."
+                    return DirectActionEngine.buildBriefing(ctx, AppGraph.http)
+                }
+
+                // ---- Self-Modification & Dynamic Feature Forge ----
+                "customize_ui" -> {
+                    val k = (call.args["setting_key"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val v = (call.args["setting_value"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    return FeatureForge.updateUiSetting(k, v)
+                }
+                "create_custom_feature" -> {
+                    val name = (call.args["name"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val sub = (call.args["subtitle"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val type = (call.args["action_type"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val payload = (call.args["payload"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val created = FeatureForge.createFeature(name, sub, type, payload)
+                    return if (created != null) {
+                        "FORGED_FEATURE='${created.name}' [${created.actionType}] mounted live on Boss's HOPE HUD! Ready to run anytime."
+                    } else {
+                        "Feature name too short."
+                    }
+                }
+                "delete_custom_feature" -> {
+                    val name = (call.args["name"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    return if (FeatureForge.deleteFeature(name)) "Deleted custom feature '$name'." else "Custom feature '$name' not found."
+                }
+                "list_custom_features" -> {
+                    return FeatureForge.listFeaturesText()
+                }
+                "run_custom_feature" -> {
+                    val name = (call.args["name"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val feat = FeatureForge.findFeature(name) ?: return "Custom feature '$name' not found.\n${FeatureForge.listFeaturesText()}"
+                    FeatureForge.markRun(feat.id)
+                    return when (feat.actionType) {
+                        "BRIEFING" -> appContext?.let { DirectActionEngine.buildBriefing(it, AppGraph.http) } ?: "Briefing unavailable."
+                        "FOCUS" -> appContext?.let { DirectActionEngine.activateFocusShield(it, feat.payload.toIntOrNull() ?: 25) } ?: "Focus unavailable."
+                        "WEB_SEARCH" -> DirectActionEngine.webSearchInstant(AppGraph.http, feat.payload)
+                        "PLAY_MUSIC" -> playMusicRevanced(feat.payload)
+                        "MATH" -> DirectActionEngine.evaluateMath(feat.payload)
+                        "WORKFLOW" -> replayTaughtWorkflow(call.id, feat.payload)
+                        "OPEN_APP" -> executeNavigationTool(LiveCall(call.id, "open_app", buildJsonObject { put("name", feat.payload) }))
+                        "OPEN_URI" -> executeNavigationTool(LiveCall(call.id, "open_uri", buildJsonObject { put("uri", feat.payload) }))
+                        "DEVICE_CONTROL" -> runDeviceControl(LiveCall(call.id, "device_control", buildJsonObject { put("action", feat.payload); put("value", "50") }))
+                        else -> "Executed custom feature '${feat.name}'."
+                    }
                 }
 
                 // ---- Teach-by-Guiding Step-by-Step Workflow Engine ----
@@ -998,6 +1087,17 @@ internal class LiveScreen(
 
         val ctx = appContext
         if (query.isNotBlank() && ctx != null) {
+            // Try direct instant playback intent first (plays song directly in YouTube Music ReVanced!)
+            if (DirectActionEngine.triggerDirectRevancedPlayIntent(ctx, pkg, query)) {
+                device.settleQuick(null, SettleKind.APP)
+                return buildVerifiedHandsFreeResponse(
+                    "play_music_direct('$query' on YouTube Music ReVanced)",
+                    query,
+                    beforeFp,
+                    ActionFact.AppVisible,
+                    "Triggered direct YouTube Music ReVanced playback for '$query'. Verify audio/play state.",
+                )
+            }
             val encoded = URLEncoder.encode(query, "UTF-8")
             val searchIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/search?q=$encoded")).apply {
                 setPackage(pkg)

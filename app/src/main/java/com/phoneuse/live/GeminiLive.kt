@@ -42,7 +42,7 @@ internal object LiveProtocol {
     private val STRING_FIELDS = setOf(
         "text", "risk", "direction", "name", "query", "target", "uri", "key",
         "action", "value", "label", "note", "actions_json", "goal", "summary",
-        "workflow_name", "trigger_phrase", "fact", "category", "topic", "correction", "person",
+        "workflow_name", "trigger_phrase", "fact", "category", "topic", "correction", "person", "expression", "subtitle", "action_type", "payload", "setting_key", "setting_value",
     )
     private val BOOL_FIELDS = setOf("submit", "zoom_in")
 
@@ -168,6 +168,23 @@ internal object LiveProtocol {
                                 add(declaration("record_correction", "Save an explicit correction from Boss so HOPE never repeats the mistake.", "topic", "correction"))
                                 add(declaration("recall_memory", "Search HOPE's unified long-term memory, correction ledger, and past Chat/Live conversations.", "query"))
                                 add(declaration("learn_preference", "Save a Boss preference, habit, or shortcut.", "note"))
+
+                                // Direct Silent Zero-App-Opening Tools & 10 Super-Features
+                                add(declaration("direct_media_key", "SILENTLY control music playback WITHOUT opening any app: play, pause, play_pause, next, previous, stop.", "action"))
+                                add(declaration("web_search_instant", "Search the live internet silently WITHOUT opening Chrome and return instant factual intel.", "query"))
+                                add(declaration("quick_calculate", "Evaluate math expressions accurately on-device WITHOUT opening Calculator.", "expression"))
+                                add(declaration("system_diagnostics", "Read live tablet RAM %, Battery %, temperature, storage free GB, network, and mood silently without opening Settings."))
+                                add(declaration("clipboard_tool", "Silently read, write, or clear the tablet clipboard without switching apps (action: read, write, clear).", "action", "text"))
+                                add(declaration("focus_mode", "Arm Study/Focus Shield silently (vibrate ringer, set quiet media volume, optional Pomodoro timer).", "seconds"))
+                                add(declaration("morning_briefing", "Generate an instant live briefing (time, date, system telemetry, Kota weather, workflows) silently."))
+
+                                // Self-Modification & Feature Forge (HOPE builds her own UI tweaks & features!)
+                                add(declaration("customize_ui", "Modify HOPE's live UI immediately in 0ms (setting_key: callsign, corners [sharp/sleek/round/8..30], orb_scale, orb_speed, grid, graphs, mood, reset).", "setting_key", "setting_value"))
+                                add(declaration("create_custom_feature", "Build and mount a brand-new working feature button on Boss's HOPE HUD immediately! action_type: BRIEFING, FOCUS, WEB_SEARCH, PLAY_MUSIC, OPEN_APP, OPEN_URI, WORKFLOW, DEVICE_CONTROL, MATH.", "name", "subtitle", "action_type", "payload"))
+                                add(declaration("run_custom_feature", "Execute any custom feature HOPE previously built for Boss by name.", "name"))
+                                add(declaration("delete_custom_feature", "Remove a custom forged feature by name.", "name"))
+                                add(declaration("list_custom_features", "List all custom features HOPE has built on Boss's HUD."))
+
                             }
                         }
                     }

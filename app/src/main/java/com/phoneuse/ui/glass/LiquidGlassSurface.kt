@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.collectAsState
+import com.phoneuse.agent.FeatureForge
 import com.phoneuse.ui.theme.pu
 
 /**
@@ -173,6 +175,7 @@ fun Modifier.hudCorners(length: Dp = 10.dp, strokeWidth: Dp = 1.25.dp): Modifier
 @Composable
 fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
     val dark = pu.dark
+    val uiCfg by FeatureForge.uiConfig.collectAsState()
     Box(
         modifier
             .fillMaxSize()
@@ -191,7 +194,8 @@ fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
                         radius = size.maxDimension * 0.56f,
                     ),
                 )
-                // Ultra-subtle monochrome sci-fi micro-dot matrix grid
+                // Ultra-subtle monochrome sci-fi micro-dot matrix grid (toggled live via FeatureForge)
+                if (!uiCfg.showGrid) return@drawBehind
                 val step = 34.dp.toPx()
                 val dotColor = if (dark) Color.White.copy(alpha = 0.045f) else Color.Black.copy(alpha = 0.04f)
                 val r = 0.9.dp.toPx()

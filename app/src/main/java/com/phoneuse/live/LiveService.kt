@@ -14,6 +14,7 @@ import android.os.PowerManager
 import android.widget.Toast
 import com.phoneuse.R
 import com.phoneuse.agent.AdaptiveBrain
+import com.phoneuse.agent.EmotionEngine
 import com.phoneuse.agent.HopeMemoryStore
 import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.app.AppGraph
@@ -181,7 +182,12 @@ class LiveService : Service() {
                                 onResumptionHandle = { h -> resumeHandle = h },
                                 onTranscript = { role, text ->
                                     HopeMemoryStore.recordTurn("LIVE", role, text)
-                                    if (role == "BOSS") AdaptiveBrain.recordCommand(text)
+                                    if (role == "BOSS") {
+                                        AdaptiveBrain.recordCommand(text)
+                                        EmotionEngine.processBossMessage(text)?.let { cue ->
+                                            panel.instructions.trySend(cue)
+                                        }
+                                    }
                                 },
                                 onTurnComplete = { sendFn ->
                                     screen.consumeContinuationNudge()?.let { nudge ->
@@ -210,9 +216,13 @@ class LiveService : Service() {
                                         }
                                         launch {
                                             for (text in panel.instructions) {
-                                                AdaptiveBrain.recordCommand(text)
-                                                HopeMemoryStore.recordTurn("LIVE", "BOSS", text)
-                                                screen.resetGoalState()
+                                                if (!text.startsWith("[Emotion Shift:")) {
+                                                    AdaptiveBrain.recordCommand(text)
+                                                    HopeMemoryStore.recordTurn("LIVE", "BOSS", text)
+                                                    val shift = EmotionEngine.processBossMessage(text)
+                                                    screen.resetGoalState()
+                                                    if (shift != null) send(LiveProtocol.text(shift))
+                                                }
                                                 send(LiveProtocol.text(text))
                                             }
                                         }

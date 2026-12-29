@@ -49,6 +49,8 @@ import com.phoneuse.i18n.tr
 import com.phoneuse.live.VoiceAuthEngine
 import com.phoneuse.ui.chat.DeleteDialog
 import com.phoneuse.ui.chat.MemoryVaultDialog
+import com.phoneuse.agent.FeatureForge
+import com.phoneuse.ui.chat.FeatureForgeDialog
 import com.phoneuse.ui.chat.VoiceLockDialog
 import com.phoneuse.ui.theme.BodyText
 import com.phoneuse.ui.theme.ButtonKind
@@ -220,9 +222,11 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
     val memVersion by HopeMemoryStore.version.collectAsState()
     val voiceLocked by VoiceAuthEngine.lockEnabled.collectAsState()
     val voiceEnrolled by VoiceAuthEngine.enrolled.collectAsState()
+    val forgedFeatures by FeatureForge.features.collectAsState()
     var brainOpen by remember { mutableStateOf(false) }
     var vaultOpen by remember { mutableStateOf(false) }
     var voiceLockOpen by remember { mutableStateOf(false) }
+    var forgeOpen by remember { mutableStateOf(false) }
     val brainBadge = remember(brainVersion, memVersion) { AdaptiveBrain.badgeText() }
     val voiceBadge = remember(voiceLocked, voiceEnrolled) { VoiceAuthEngine.statusBadge() }
     SettingsPage(tr("Advanced", "고급"), onBack, modifier) {
@@ -257,6 +261,14 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
                 mono = true,
             )
             NavRow(
+                PuIcons.Bolt,
+                tr("HOPE Feature Forge", "HOPE 기능 빌더"),
+                "${forgedFeatures.size} modules",
+                onClick = { forgeOpen = true },
+                sub = tr("Self-modify live UI & build custom working HOPE features", "UI 실시간 변경 및 커스텀 기능 직접 생성"),
+                mono = true,
+            )
+            NavRow(
                 PuIcons.Lock,
                 tr("Boss Voiceprint Lock", "보스 음성 잠금"),
                 voiceBadge,
@@ -278,6 +290,7 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
     if (brainOpen) AdaptiveBrainDialog(brainVersion) { brainOpen = false }
     if (vaultOpen) MemoryVaultDialog { vaultOpen = false }
     if (voiceLockOpen) VoiceLockDialog { voiceLockOpen = false }
+    if (forgeOpen) FeatureForgeDialog { forgeOpen = false }
 }
 
 @Composable

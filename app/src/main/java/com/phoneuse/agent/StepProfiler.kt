@@ -132,6 +132,15 @@ object StepProfiler {
         _version.value += 1
     }
 
+    /** Real recent per-step total latencies (ms) for HOPE's live HUD performance graph. */
+    fun recentLatencies(limit: Int = 18): List<Long> = synchronized(lock) {
+        current.takeLast(limit).map { it.totalMs.coerceAtLeast(1L) }
+    }
+
+    fun avgLatencyMs(): Long = synchronized(lock) {
+        if (current.isEmpty()) 0L else current.map { it.totalMs }.average().roundToLong()
+    }
+
     fun badgeText(): String = synchronized(lock) {
         val base = if (baseline.isNotEmpty()) " · base ${baseline.size}" else ""
         if (current.isEmpty()) "0 steps$base" else "${current.size} steps$base"

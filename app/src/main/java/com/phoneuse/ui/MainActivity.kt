@@ -102,6 +102,7 @@ import com.phoneuse.ui.cards.rememberCardActionRunner
 import com.phoneuse.ui.chat.ChatPaneLayout
 import com.phoneuse.ui.chat.ChatPaneState
 import com.phoneuse.ui.chat.ChatScreen
+import com.phoneuse.ui.chat.HopeHudScreen
 import com.phoneuse.ui.chat.ChatView
 import com.phoneuse.ui.chat.ChatViewModel
 import com.phoneuse.ui.chat.ConversationDraft
@@ -145,7 +146,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Screen { CHAT, SETTINGS, USAGE, MEMORY, CONNECTORS, ROUTINES }
+private enum class Screen { HUD, CHAT, SETTINGS, USAGE, MEMORY, CONNECTORS, ROUTINES }
 
 class MainActivity : ComponentActivity() {
     /** Bumped on every resume so screens re-read state changed in system settings. */
@@ -179,7 +180,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val loaded by AppGraph.themeMode.collectAsState()
             val theme = loaded ?: return@setContent
-            val dark = isDark(theme)
+            val dark = if (theme == ThemeMode.LIGHT) false else true
             val fontSizeLoaded by AppGraph.fontSize.collectAsState()
             val fontSize = fontSizeLoaded ?: com.phoneuse.app.FontSize.DEFAULT
             DisposableEffect(dark) {
@@ -374,7 +375,7 @@ private fun AppRoot(
         }
     }
 
-    var screen by rememberSaveable { mutableStateOf(Screen.CHAT) }
+    var screen by rememberSaveable { mutableStateOf(Screen.HUD) }
     // Skydive floats over the other apps; its sheet has the sign-in and permissions.
     var liveSheetOpen by rememberSaveable { mutableStateOf(false) }
     var microphone by remember { mutableStateOf(SkydiveRuntime.hasMicrophone(context)) }
@@ -501,7 +502,8 @@ private fun AppRoot(
         account = accountRead && !account.ready,
         accessibility = !accessibilityOn && remember(resumeTick) { !Permissions.status(context, PermissionKey.ACCESSIBILITY).granted },
     )
-    BackHandler(enabled = screen == Screen.SETTINGS) { screen = Screen.CHAT }
+    BackHandler(enabled = screen == Screen.CHAT) { screen = Screen.HUD }
+    BackHandler(enabled = screen == Screen.SETTINGS && !settingsSubPage) { screen = Screen.HUD }
     BackHandler(enabled = screen == Screen.USAGE) { screen = Screen.SETTINGS }
     BackHandler(enabled = screen == Screen.MEMORY) { screen = if (memoryFrom == Screen.MEMORY) Screen.CHAT else memoryFrom }
     BackHandler(enabled = screen == Screen.CONNECTORS) { screen = Screen.SETTINGS }
@@ -657,6 +659,19 @@ private fun AppRoot(
         @Composable
         fun page() {
             when (screen) {
+                Screen.HUD -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
+                    HopeHudScreen(
+                        setup = setup,
+                        onSendToChat = { text ->
+                            vm.startTyped(text)
+                            screen = Screen.CHAT
+                        },
+                        onOpenChat = { screen = Screen.CHAT },
+                        onOpenSettings = { screen = Screen.SETTINGS },
+                        onSetupAccessibility = { Permissions.open(context, PermissionKey.ACCESSIBILITY) },
+                        modifier = Modifier.widthIn(max = tabletContentWidth),
+                    )
+                }
                 Screen.ROUTINES -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
                     RoutinesScreen(
                         onBack = if (tabs) null else ({ screen = Screen.CHAT }),
@@ -739,58 +754,63 @@ private fun AppRoot(
             }
         }
 
-        val onTab = screen == Screen.CHAT || screen == Screen.ROUTINES || (screen == Screen.SETTINGS && !settingsSubPage) || (screen == Screen.MEMORY && memoryFrom == Screen.MEMORY)
+        // Reset stale subpage flag whenever leaving Settings so navigation stays crisp
+        LaunchedEffect(screen) {
+            if (screen != Screen.SETTINGS) settingsSubPage = false
+        }
+        val onTab = screen == Screen.HUD || screen == Screen.CHAT || screen == Screen.ROUTINES || (screen == Screen.SETTINGS && !settingsSubPage) || (screen == Screen.MEMORY && memoryFrom == Screen.MEMORY)
         var barHeight by remember { mutableStateOf(0.dp) }
         val density = LocalDensity.current
         val barShown = tabs && onTab
-        // The bar stays where it is and the keyboard covers it, so the page above has that much less to avoid.
         val covered = if (barShown) barHeight else 0.dp
         val navTabs = listOf(
+            PuTab(Screen.HUD, "HUD", PuIcons.Spark, PuIcons.Spark),
             PuTab(Screen.CHAT, tr("Chat", "채팅"), PuIcons.Chat, PuIcons.ChatFilled, badge = screen != Screen.CHAT && asking != null),
-            PuTab(Screen.ROUTINES, tr("Routines", "루틴"), PuIcons.Clock, PuIcons.ClockFilled),
             PuTab(Screen.MEMORY, tr("Memory", "기억"), com.phoneuse.ui.memory.MemoryIcons.Outline, com.phoneuse.ui.memory.MemoryIcons.Filled),
             PuTab(Screen.SETTINGS, tr("Settings", "설정"), PuIcons.Gear, PuIcons.Gear),
         )
         @Composable
         fun place() {
-            if (tabletLandscape && barShown) {
+            // CRITICAL FIX: Never branch Row vs Column on `barShown`! Switching container types when
+            // `settingsSubPage` flipped true was destroying and resetting SettingsScreen back to MAIN!
+            if (tabletLandscape && tabs) {
                 Row(Modifier.fillMaxSize()) {
                     Column(
                         Modifier
                             .windowInsetsPadding(topInsets)
                             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
-                            .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp)
-                            .width(96.dp)
+                            .padding(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 6.dp)
+                            .width(92.dp)
                             .fillMaxHeight()
-                            .liquidGlass(shape = RoundedCornerShape(30.dp), cornerRadius = 30.dp, elevated = true)
+                            .liquidGlass(shape = RoundedCornerShape(28.dp), cornerRadius = 28.dp, elevated = true)
                             .hudCorners(length = 8.dp, strokeWidth = 1.dp)
                             .sciFiSweep(durationMs = 5000)
-                            .padding(vertical = 18.dp, horizontal = 8.dp),
+                            .padding(vertical = 16.dp, horizontal = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             "HOPE",
                             fontFamily = PuMono,
-                            fontSize = 13.5.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 2.0.sp,
                             color = c.text,
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         for (tab in navTabs) {
                             val on = tab.value == screen
                             val tabSrc = remember(tab.value) { MutableInteractionSource() }
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .liquidPress(tabSrc, intensity = 1.0f, cornerRadius = 22.dp)
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .liquidPress(tabSrc, intensity = 1.0f, cornerRadius = 20.dp)
+                                    .clip(RoundedCornerShape(20.dp))
                                     .background(if (on) c.primary else Color.Transparent)
                                     .clickable(tabSrc, LocalIndication.current, role = Role.Tab) {
                                         if (tab.value == Screen.MEMORY) openMemory(Screen.MEMORY) else screen = tab.value
                                     }
-                                    .padding(vertical = 12.dp, horizontal = 4.dp),
+                                    .padding(vertical = 11.dp, horizontal = 4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
@@ -798,12 +818,13 @@ private fun AppRoot(
                                     if (on) tab.filled else tab.icon,
                                     contentDescription = tab.label,
                                     tint = if (on) c.onPrimary else c.text,
-                                    modifier = Modifier.size(22.dp),
+                                    modifier = Modifier.size(21.dp),
                                 )
                                 Text(
                                     tab.label,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontFamily = PuMono,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                                     color = if (on) c.onPrimary else c.textSub,
                                     maxLines = 1,
                                 )
