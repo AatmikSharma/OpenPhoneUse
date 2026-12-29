@@ -16,7 +16,11 @@ import com.phoneuse.R
 import com.phoneuse.agent.AdaptiveBrain
 import com.phoneuse.agent.EmotionEngine
 import com.phoneuse.agent.HopeMemoryStore
+import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicLong
 import com.phoneuse.agent.OwnerProfile
+import com.phoneuse.agent.ScreenDiffCache
+import com.phoneuse.agent.StepProfiler
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.AuthMode
 import com.phoneuse.chat.MessageRole
@@ -168,8 +172,10 @@ class LiveService : Service() {
             }
             withContext(Dispatchers.Default) {
                 audio.withVoiceMode {
+                    ScreenDiffCache.resetSession()
                     var resumeHandle: String? = null
                     var attempt = 0
+                    val turnRequestedAtMs = AtomicLong(0L)
                     while (isActive && available()) {
                         val isResuming = resumeHandle != null
                         val freshMemory = if (attempt == 0) initialMemoryContext else loadCrossSessionContext().first
@@ -199,6 +205,7 @@ class LiveService : Service() {
                                 peer = object : LivePeer {
                                     override suspend fun stream(send: (String) -> Unit) = coroutineScope {
                                         if (!isResuming) {
+                                            turnRequestedAtMs.set(SystemClock.elapsedRealtime())
                                             send(LiveProtocol.text(OwnerProfile.liveGreetingPrompt()))
                                         }
                                         launch {
@@ -225,13 +232,14 @@ class LiveService : Service() {
                                                     screen.resetGoalState()
                                                     if (shift != null) send(LiveProtocol.text(shift))
                                                 }
+                                                turnRequestedAtMs.set(SystemClock.elapsedRealtime())
                                                 send(LiveProtocol.text(text))
                                             }
                                         }
                                         launch { audio.playback() }
                                         while (isActive) {
                                             val forced = forceFrame.tryReceive().isSuccess
-                                            screen.frame(onlyIfChanged = !forced) { send(LiveProtocol.media(it, true)) }
+                                            screen.frame(onlyIfChanged = !forced, keepaliveMs = 6000L) { send(LiveProtocol.media(it, true)) }
                                             val rev = access.controller.screenRevision()
                                             val wakeJob = launch { access.controller.awaitScreenChange(rev, 280L) }
                                             withTimeoutOrNull(280L) {
@@ -242,7 +250,14 @@ class LiveService : Service() {
                                             wakeJob.cancel()
                                         }
                                     }
-                                    override fun play(pcm: ByteArray) = audio.enqueue(pcm)
+                                    override fun play(pcm: ByteArray) {
+                                        val reqAt = turnRequestedAtMs.getAndSet(0L)
+                                        if (reqAt > 0L) {
+                                            val latencyMs = (SystemClock.elapsedRealtime() - reqAt).coerceAtLeast(1L)
+                                            StepProfiler.recordFirstSpokenResponse("LIVE", latencyMs)
+                                        }
+                                        audio.enqueue(pcm)
+                                    }
                                     override fun interrupt() {
                                         audio.interrupt()
                                         panel.pointer.value = null

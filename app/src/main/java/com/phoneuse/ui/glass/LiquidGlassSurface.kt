@@ -1,5 +1,6 @@
 package com.phoneuse.ui.glass
 
+import android.os.Build
 import android.view.WindowManager
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -238,6 +239,8 @@ object WindowGlassHelper {
         @Suppress("UNUSED_PARAMETER") blurRadiusPx: Int = 0,
     ) {
         params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-        params.blurBehindRadius = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            params.blurBehindRadius = 0
+        }
     }
 }

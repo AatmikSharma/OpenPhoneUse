@@ -15,6 +15,7 @@ import com.phoneuse.agent.AgentPrompt
 import com.phoneuse.agent.AdaptiveBrain
 import com.phoneuse.agent.EmotionEngine
 import com.phoneuse.agent.HopeMemoryStore
+import com.phoneuse.agent.LocalCommandRouter
 import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.agent.RoutineAccess
 import com.phoneuse.routine.RoutineRun
@@ -291,6 +292,7 @@ class AgentRunner(
         }
         // A new run silences a reply still being read aloud (not a refused one, e.g. a routine firing while busy).
         ReadAloud.stop()
+        StreamingSpeaker.stop()
         val started = overlay!!
         // The run's end, or a job cancelled before its body ever ran: reset state, release the overlay, free the slot.
         launched.invokeOnCompletion {
@@ -315,6 +317,7 @@ class AgentRunner(
         } ?: return false
         live.invokeOnCompletion { runSlot.release(live) { job = null } }
         ReadAloud.stop()
+        StreamingSpeaker.stop()
         return true
     }
 
@@ -362,7 +365,7 @@ class AgentRunner(
                         overlay, st.progress, st.conversation, st.reply, st.webSearch.snapshot(), st.webSearch.usedWebTool,
                         st.usedMemories, st.remembered.toList(), st.forgotten.toList(), st.runSteps.finish(), st.runCards.toList(),
                         st.runExecutor?.thirdPartySeen == true, st.cancelled, source, st.learned, st.tipsOn, st.modelCalls.get(),
-                        st.deviceUsed, st.stayInApp, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode,
+                        st.deviceUsed, st.stayInApp, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode, st.streamedSpeech,
                     ),
                     runJob,
                 )
@@ -428,6 +431,21 @@ class AgentRunner(
                 return
             }
 
+            // Phase 1 Speed Foundation: execute safe simple commands locally in < 500ms without cloud LLM (works offline!)
+            if (attachments.isEmpty() && !suggested && routine == null && source != Source.ROUTINE) {
+                val localResult = LocalCommandRouter.tryExecute(context, text)
+                if (localResult != null) {
+                    AdaptiveBrain.recordCommand(text)
+                    HopeMemoryStore.recordTurn("CHAT", "BOSS", text)
+                    EmotionEngine.processBossMessage(text)
+                    finishing = true
+                    st.reply = localResult.reply
+                    st.outcome = RunOutcome.FINISHED
+                    st.stayInApp = localResult.stayInApp
+                    return
+                }
+            }
+
             val backend = resolveBackend()
             if (backend == null) {
                 finishing = true
@@ -470,11 +488,19 @@ class AgentRunner(
                 Log.w(TAG, "connectors unavailable: ${e.javaClass.simpleName}")
                 null
             }
+            val fastModeOn = settings.fastMode.first()
+            val lightCandidate = backend.lightModel
+            val useFastModel = fastModeOn && lightCandidate != null && source != Source.ROUTINE &&
+                attachments.isEmpty() && text.length <= 72 &&
+                !text.contains("plan", ignoreCase = true) && !text.contains("code", ignoreCase = true) &&
+                !text.contains("explain", ignoreCase = true) && !text.contains("compare", ignoreCase = true) &&
+                !text.contains("write", ignoreCase = true) && !text.contains("analyze", ignoreCase = true)
+            val chosenModel = if (useFastModel) lightCandidate!! else backend.selection.main
+            val chosenEffort = if (useFastModel) "low" else SettingsStore.REASONING_EFFORT
             val options = ModelOptions(
-                // Routines run on the chosen model too: a scheduled run has nobody to rescue it from a weaker one.
-                backend.selection.main,
-                settings.fastMode.first(),
-                SettingsStore.REASONING_EFFORT,
+                chosenModel,
+                fastModeOn,
+                chosenEffort,
                 webSearch = webSearch,
                 promptCacheKey = "phoneuse-conversation-$id",
                 verbosity = personalization.length.verbosity,
@@ -579,6 +605,10 @@ class AgentRunner(
                     options.copy(effort = "low", useSocket = true, webSearch = false, verbosity = null), http,
                 ).also { (it as? com.phoneuse.model.OpenAiResponsesClient)?.standby = socketStandby } else null,
             )
+            val streamSpeechOn = source != Source.ROUTINE && settings.readAloud.first()
+            val streamLangTag = if (streamSpeechOn) settings.voiceLanguage.first().tag else ""
+            var speechBuf = ""
+            if (streamSpeechOn) StreamingSpeaker.beginTurn(context)
             steering = updates
             loop.run(history, message.text, observeFirst = source == Source.ASSIST, images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
                 when (event) {
@@ -597,6 +627,14 @@ class AgentRunner(
                     is AgentEvent.TextDelta -> {
                         rawStream += event.text
                         _streamingText.value = WebSearch.stripMarks(rawStream)
+                        if (streamSpeechOn && !st.deviceUsed) {
+                            speechBuf += WebSearch.stripMarks(event.text)
+                            val rem = StreamingSpeaker.pushDelta(context, speechBuf, streamLangTag)
+                            if (rem.length < speechBuf.length) {
+                                st.streamedSpeech = true
+                                speechBuf = rem
+                            }
+                        }
                     }
                     // Handled before the loop touches the device, so touches are blocked in time.
                     AgentEvent.DeviceUse -> {
@@ -631,6 +669,10 @@ class AgentRunner(
                         st.reply = WebSearch.stripMarks(event.summary)
                         st.outcome = RunOutcome.FINISHED
                         st.stayInApp = event.stayInApp
+                        if (streamSpeechOn && st.streamedSpeech && speechBuf.isNotBlank()) {
+                            StreamingSpeaker.flushRemainder(context, speechBuf, streamLangTag)
+                            speechBuf = ""
+                        }
                     }
                     is AgentEvent.Failed -> {
                         finishing = true
@@ -721,6 +763,7 @@ class AgentRunner(
         @Volatile var runExecutor: ToolExecutor? = null
         val flaggedThirdParty = AtomicBoolean(false)
         @Volatile var tipsOn = false
+        @Volatile var streamedSpeech = false
     }
 
     /** What a run leaves for [endRun]; kept out of run() itself, whose size already trips the verifier on device. */
@@ -749,6 +792,7 @@ class AgentRunner(
         val routine: RoutineRun?,
         val serviceLost: Boolean,
         val failureCode: String?,
+        val streamedSpeech: Boolean = false,
     )
 
     /** The end of a run: touches back, the reply stored, usage and tips recorded, and the user told. */
@@ -822,7 +866,7 @@ class AgentRunner(
         val shouldReturn = ReturnPolicy.shouldReturn(e.source, usedDevice, e.stayInApp, e.outcome)
         // Finish any open dictation before bringing another activity forward or reading the reply aloud.
         val last = e.overlay.release(if (e.cancelled || shouldReturn) 0 else RESULT_LINGER_MS, runJob)
-        if (id != null && answer != null && !e.cancelled && e.source != Source.ROUTINE) {
+        if (id != null && answer != null && !e.cancelled && e.source != Source.ROUTINE && !e.streamedSpeech) {
             guarded("read aloud") {
                 if (settings.readAloud.first()) ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag)
             }

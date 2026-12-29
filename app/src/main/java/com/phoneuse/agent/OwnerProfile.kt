@@ -2,6 +2,7 @@ package com.phoneuse.agent
 
 import java.security.MessageDigest
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -21,7 +22,7 @@ object OwnerProfile {
         val normalized = candidateName.trim().replace(Regex("\\s+"), " ")
         val payload = "HOPE:OWNER:$normalized:KOTA:XIAOMI_PAD_6"
         val digest = MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+        return digest.joinToString("") { String.format(Locale.US, "%02x", it) }
     }
 
     fun verifyOwnerBinding(candidateName: String = OWNER_NAME): Boolean {

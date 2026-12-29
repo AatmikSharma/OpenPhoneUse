@@ -1,6 +1,8 @@
 package com.phoneuse.agent
 
+import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.os.Build
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -54,6 +56,7 @@ object DirectActionEngine {
         val accessibilityOn: Boolean,
     )
 
+    @SuppressLint("UnspecifiedRegisterReceiverFlag", "MissingPermission")
     fun readTelemetry(context: Context): SystemTelemetry {
         val am = context.getSystemService(ActivityManager::class.java)
         val mi = ActivityManager.MemoryInfo()
@@ -63,7 +66,14 @@ object DirectActionEngine {
         val usedMb = (totalMb - availMb).coerceAtLeast(0L)
         val ramPct = ((usedMb * 100L) / totalMb).toInt().coerceIn(0, 100)
 
-        val battIntent = runCatching { context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
+        val battIntent = runCatching {
+            val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(null, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                context.registerReceiver(null, filter)
+            }
+        }.getOrNull()
         val level = battIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = battIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val battPct = if (level >= 0 && scale > 0) ((level * 100) / scale).coerceIn(0, 100) else 0

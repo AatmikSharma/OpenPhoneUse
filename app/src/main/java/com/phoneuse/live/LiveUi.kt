@@ -83,6 +83,7 @@ import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -303,7 +304,7 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
                         voiceLocked && !voiceAuthOk -> "HOPE // VOICE LOCKED"
                         !mic -> "HOPE // MUTED"
                         speaking -> "HOPE // SPEAKING"
-                        stepCount > 0 -> "HOPE // STEP %02d".format(stepCount)
+                        stepCount > 0 -> String.format(Locale.US, "HOPE // STEP %02d", stepCount)
                         else -> if (voiceLocked) "HOPE // BOSS LOCKED" else "HOPE // LISTENING"
                     }
                     Text(

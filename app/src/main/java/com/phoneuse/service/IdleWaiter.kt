@@ -91,7 +91,7 @@ class IdleWaiter(private val clock: () -> Long) {
 
     suspend fun awaitChange(since: Long, maxMs: Long) {
         // Coalesce bursts before reading the tree. Some apps never publish events, so keep a polling deadline.
-        val gap = minOf(40L, maxMs)
+        val gap = minOf(16L, maxMs)
         delay(gap)
         withTimeoutOrNull(maxMs - gap) { changes.first { it != since } }
     }

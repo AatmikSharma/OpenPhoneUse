@@ -11,6 +11,8 @@ import com.phoneuse.agent.DirectActionEngine
 import com.phoneuse.agent.EmotionEngine
 import com.phoneuse.agent.FeatureForge
 import com.phoneuse.agent.HopeMemoryStore
+import android.os.SystemClock
+import com.phoneuse.agent.ScreenDiffCache
 import com.phoneuse.agent.SensitiveDataFilter
 import com.phoneuse.agent.TaskLoopGuard
 import com.phoneuse.agent.OwnerProfile
@@ -312,6 +314,7 @@ internal class LiveScreen(
     private val lock = Mutex()
 
     private var activeSteps: Int = 0
+    private var currentCallStartNs: Long = 0L
     @Volatile var goalActive: Boolean = false
         private set
     @Volatile private var autoNudgeCount: Int = 0
@@ -400,6 +403,7 @@ internal class LiveScreen(
     }
 
     suspend fun perform(call: LiveCall): String = lock.withLock {
+        currentCallStartNs = SystemClock.elapsedRealtimeNanos()
         if (!unlocked()) return "Device is locked."
 
         if (panel.control && panel.handsFree) {
@@ -903,6 +907,9 @@ internal class LiveScreen(
             }
         }
         val matchedLabel = compressed.labels[idx] ?: target
+        compressed.elements[idx]?.let { tappedNode ->
+            ScreenDiffCache.recordVerifiedPath(snap.packageName, target, tappedNode.viewId, tappedNode.className)
+        }
         AdaptiveBrain.recordToolUse("tap_target", matchedLabel)
         recordStepForLearning("tap_target", matchedLabel)
         return buildVerifiedHandsFreeResponse("tap_target($matchedLabel)", matchedLabel, beforeFp, result.fact, result.output, usedLabel = matchedLabel)
@@ -1086,7 +1093,7 @@ internal class LiveScreen(
             tool = actionDesc.substringBefore('('),
             target = detail,
             app = afterSnap.packageName?.substringAfterLast('.').orEmpty(),
-            durationMs = 0L,
+            durationMs = if (currentCallStartNs > 0L) ((SystemClock.elapsedRealtimeNanos() - currentCallStartNs) / 1_000_000L).coerceAtLeast(1L) else 0L,
             screenChanged = screenChanged,
             ok = okFact,
             note = rawOutput.take(80),
@@ -1231,6 +1238,13 @@ internal class LiveScreen(
     }
 
     private fun resolveLabelIndex(target: String, screen: CompressedScreen): Int? {
+        // Fast verified cache lookup: check cached viewId against the LIVE screen before full text scan
+        ScreenDiffCache.getPathHint(screen.packageName, target)?.viewId?.let { cachedVid ->
+            val liveMatch = screen.elements.entries.singleOrNull { (_, n) ->
+                n.viewId == cachedVid && n.enabled && n.visibleToUser && !n.covered
+            }
+            if (liveMatch != null) return liveMatch.key
+        }
         ToolExecutor.findLabel(target, screen, exact = false)?.let { return it }
         val cleanQ = target.lowercase().replace(Regex("[^a-z0-9\\s\u0900-\u097F]"), " ").trim()
         val tokens = cleanQ.split(Regex("\\s+")).filter { it.length >= 2 }
@@ -1320,8 +1334,15 @@ internal class LiveScreen(
     }
 
     private fun compactUiSummary(snap: ScreenSnapshot): String {
-        val compressed = TreeCompressor.compress(snap, maxElements = 75)
-        return compressed.shownIn(CoordinateSpace.normalized(compressed)).shownText.take(2600)
+        val compressed = TreeCompressor.compress(snap, maxElements = 70)
+        val full = compressed.shownIn(CoordinateSpace.normalized(compressed)).shownText
+        return ScreenDiffCache.formatCompactOrDelta(
+            packageName = snap.packageName,
+            width = snap.displayWidth,
+            height = snap.displayHeight,
+            fullShownText = full,
+            maxChars = 2200,
+        )
     }
 
     private companion object {

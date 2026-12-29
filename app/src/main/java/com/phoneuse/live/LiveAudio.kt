@@ -14,7 +14,9 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
+import androidx.annotation.RequiresApi
 import android.os.SystemClock
+import com.phoneuse.agent.StepProfiler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -114,25 +116,8 @@ internal class LiveAudio(private val context: Context? = null) {
     }
 
     private fun routeCommunicationAudio(am: AudioManager) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val devices = am.availableCommunicationDevices
-            val preferred = devices.firstOrNull {
-                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-            } ?: devices.firstOrNull {
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-            } ?: devices.firstOrNull {
-                it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-            }
-            if (preferred != null && am.setCommunicationDevice(preferred)) {
-                activeRouteLabel = when (preferred.type) {
-                    AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BLUETOOTH"
-                    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> "HEADSET"
-                    else -> "SPEAKER"
-                }
-                return
-            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && routeCommunicationAudioApi31(am)) {
+            return
         }
         @Suppress("DEPRECATION")
         if (am.isBluetoothScoOn) {
@@ -144,6 +129,30 @@ internal class LiveAudio(private val context: Context? = null) {
             am.isSpeakerphoneOn = true
             activeRouteLabel = "SPEAKER"
         }
+    }
+
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun routeCommunicationAudioApi31(am: AudioManager): Boolean {
+        val devices = am.availableCommunicationDevices
+        val preferred = devices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        } ?: devices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+        } ?: devices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        }
+        if (preferred != null && am.setCommunicationDevice(preferred)) {
+            activeRouteLabel = when (preferred.type) {
+                AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BLUETOOTH"
+                AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> "HEADSET"
+                else -> "SPEAKER"
+            }
+            return true
+        }
+        return false
     }
 
     @SuppressLint("MissingPermission")
@@ -212,10 +221,14 @@ internal class LiveAudio(private val context: Context? = null) {
                         if (rms > threshold) {
                             hotFrames++
                             if (hotFrames >= 3 && (now - lastBargeInAt) > 350L) {
+                                val bargeStartNs = SystemClock.elapsedRealtimeNanos()
                                 lastBargeInAt = now
                                 hotFrames = 0
                                 interrupt()
                                 onBargeIn()
+                                // Include ~60ms VAD 3-frame detection window + actual flush time (real measurement)
+                                val flushMs = (SystemClock.elapsedRealtimeNanos() - bargeStartNs) / 1_000_000L
+                                StepProfiler.recordBargeInStop(60L + flushMs)
                             }
                         } else {
                             hotFrames = (hotFrames - 1).coerceAtLeast(0)

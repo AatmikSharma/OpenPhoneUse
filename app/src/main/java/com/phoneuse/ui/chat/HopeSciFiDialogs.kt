@@ -481,6 +481,16 @@ fun TaskLogTimelineDialog(onDismiss: () -> Unit) {
 
             if (showProfiler) {
                 val report = remember(profVer) { StepProfiler.reportText() }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VaultChip("SAVE BASELINE", false) {
+                        val saved = StepProfiler.saveBaseline()
+                        Toast.makeText(context, "Saved $saved baseline samples", Toast.LENGTH_SHORT).show()
+                    }
+                    VaultChip("CLEAR RUN", false) {
+                        StepProfiler.clearCurrent()
+                        Toast.makeText(context, "Cleared current timing samples", Toast.LENGTH_SHORT).show()
+                    }
+                }
                 Text(
                     report,
                     Modifier
@@ -538,7 +548,7 @@ fun TaskLogTimelineDialog(onDismiss: () -> Unit) {
                                 Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor))
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        "#%02d · %s · %s".format(step.step, step.tool.uppercase(), step.status),
+                                        String.format(Locale.US, "#%02d · %s · %s", step.step, step.tool.uppercase(Locale.US), step.status),
                                         fontFamily = PuMono,
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
