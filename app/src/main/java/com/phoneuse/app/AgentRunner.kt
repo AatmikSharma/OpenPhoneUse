@@ -606,7 +606,7 @@ class AgentRunner(
                 ).also { (it as? com.phoneuse.model.OpenAiResponsesClient)?.standby = socketStandby } else null,
             )
             val streamSpeechOn = source != Source.ROUTINE && settings.readAloud.first()
-            val streamLangTag = if (streamSpeechOn) settings.voiceLanguage.first().tag else ""
+            val streamLangTag = if (streamSpeechOn) settings.voiceLanguage.first().tag.orEmpty() else ""
             var speechBuf = ""
             if (streamSpeechOn) StreamingSpeaker.beginTurn(context)
             steering = updates

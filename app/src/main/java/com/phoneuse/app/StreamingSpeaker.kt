@@ -31,7 +31,7 @@ object StreamingSpeaker {
     }
 
     /** Extracts complete speakable clauses from streaming text and returns the remaining unsent buffer. */
-    fun pushDelta(context: Context, buffer: String, langTag: String): String {
+    fun pushDelta(context: Context, buffer: String, langTag: String?): String {
         if (buffer.length < 22) return buffer
         val match = CLAUSE_BOUNDARY.findAll(buffer).lastOrNull() ?: return buffer
         val cutAt = match.range.last + 1
@@ -39,15 +39,15 @@ object StreamingSpeaker {
         val speakable = cleanForSpeech(buffer.substring(0, cutAt))
         val remainder = buffer.substring(cutAt)
         if (speakable.length >= 4) {
-            enqueueClause(context.applicationContext, speakable, langTag)
+            enqueueClause(context.applicationContext, speakable, langTag.orEmpty())
         }
         return remainder
     }
 
-    fun flushRemainder(context: Context, remainder: String, langTag: String) {
+    fun flushRemainder(context: Context, remainder: String, langTag: String?) {
         val speakable = cleanForSpeech(remainder)
         if (speakable.length >= 2) {
-            enqueueClause(context.applicationContext, speakable, langTag)
+            enqueueClause(context.applicationContext, speakable, langTag.orEmpty())
         }
     }
 

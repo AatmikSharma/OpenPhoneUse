@@ -224,7 +224,7 @@ object LocalCommandRouter {
         val intent = parse(rawText) ?: return null
         val startNs = SystemClock.elapsedRealtimeNanos()
 
-        val outcome: Pair<String, Boolean>? = withContext(Dispatchers.IO) {
+        val outcome: Pair<String, Boolean> = withContext(Dispatchers.IO) {
             when (intent) {
                 is ParsedIntent.Torch -> {
                     val msg = setTorch(context, intent.on)
