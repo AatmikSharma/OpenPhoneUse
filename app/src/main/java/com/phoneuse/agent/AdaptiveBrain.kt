@@ -184,11 +184,11 @@ object AdaptiveBrain {
         val cleanParam = clean(paramValue).take(120)
         return wf.steps.map { s ->
             val resolvedVal = when {
-                s.value.contains("{") -> s.value.replace(Regex("\{[^}]+\}"), cleanParam)
+                s.value.contains("{") -> s.value.replace(Regex("\\{[^}]+\\}"), cleanParam)
                 s.tool == "type_in_field" -> cleanParam
                 else -> s.value
             }
-            val resolvedTarget = if (s.target.contains("{")) s.target.replace(Regex("\{[^}]+\}"), cleanParam) else s.target
+            val resolvedTarget = if (s.target.contains("{")) s.target.replace(Regex("\\{[^}]+\\}"), cleanParam) else s.target
             s.copy(target = resolvedTarget, value = resolvedVal)
         }
     }
