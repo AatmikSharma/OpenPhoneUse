@@ -495,7 +495,7 @@ class AgentRunner(
                 !text.contains("plan", ignoreCase = true) && !text.contains("code", ignoreCase = true) &&
                 !text.contains("explain", ignoreCase = true) && !text.contains("compare", ignoreCase = true) &&
                 !text.contains("write", ignoreCase = true) && !text.contains("analyze", ignoreCase = true)
-            val chosenModel = if (useFastModel) lightCandidate!! else backend.selection.main
+            val chosenModel = if (useFastModel && lightCandidate != null) lightCandidate else backend.selection.main
             val chosenEffort = if (useFastModel) "low" else SettingsStore.REASONING_EFFORT
             val options = ModelOptions(
                 chosenModel,

@@ -6,7 +6,6 @@ import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
-import android.os.SystemClock
 import android.provider.AlarmClock
 import com.phoneuse.service.PhoneUseAccessibilityService
 import kotlinx.coroutines.Dispatchers
@@ -222,7 +221,7 @@ object LocalCommandRouter {
      */
     suspend fun tryExecute(context: Context, rawText: String): ExecutionResult? {
         val intent = parse(rawText) ?: return null
-        val startNs = SystemClock.elapsedRealtimeNanos()
+        val startNs = System.nanoTime()
 
         val outcome: Pair<String, Boolean> = withContext(Dispatchers.IO) {
             when (intent) {
@@ -322,7 +321,7 @@ object LocalCommandRouter {
             }
         } ?: return null
 
-        val elapsedMs = ((SystemClock.elapsedRealtimeNanos() - startNs) / 1_000_000L).coerceAtLeast(1L)
+        val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
         val cmdName = intent::class.simpleName ?: "Local"
         StepProfiler.recordLocalCommand(cmdName, elapsedMs)
         TaskLoopGuard.recordStep(

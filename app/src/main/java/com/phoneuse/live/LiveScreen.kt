@@ -11,7 +11,6 @@ import com.phoneuse.agent.DirectActionEngine
 import com.phoneuse.agent.EmotionEngine
 import com.phoneuse.agent.FeatureForge
 import com.phoneuse.agent.HopeMemoryStore
-import android.os.SystemClock
 import com.phoneuse.agent.ScreenDiffCache
 import com.phoneuse.agent.SensitiveDataFilter
 import com.phoneuse.agent.TaskLoopGuard
@@ -403,7 +402,7 @@ internal class LiveScreen(
     }
 
     suspend fun perform(call: LiveCall): String = lock.withLock {
-        currentCallStartNs = SystemClock.elapsedRealtimeNanos()
+        currentCallStartNs = System.nanoTime()
         if (!unlocked()) return "Device is locked."
 
         if (panel.control && panel.handsFree) {
@@ -1093,7 +1092,7 @@ internal class LiveScreen(
             tool = actionDesc.substringBefore('('),
             target = detail,
             app = afterSnap.packageName?.substringAfterLast('.').orEmpty(),
-            durationMs = if (currentCallStartNs > 0L) ((SystemClock.elapsedRealtimeNanos() - currentCallStartNs) / 1_000_000L).coerceAtLeast(1L) else 0L,
+            durationMs = if (currentCallStartNs > 0L) ((System.nanoTime() - currentCallStartNs) / 1_000_000L).coerceAtLeast(1L) else 0L,
             screenChanged = screenChanged,
             ok = okFact,
             note = rawOutput.take(80),

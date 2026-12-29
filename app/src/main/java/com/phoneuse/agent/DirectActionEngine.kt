@@ -217,7 +217,7 @@ object DirectActionEngine {
                 .build()
             http.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val body = resp.body?.string().orEmpty()
+                    val body = resp.body.string()
                     val obj = Json.parseToJsonElement(body).jsonObject
                     val heading = obj["Heading"]?.jsonPrimitive?.content.orEmpty()
                     val abs = obj["AbstractText"]?.jsonPrimitive?.content.orEmpty()
@@ -245,7 +245,7 @@ object DirectActionEngine {
                 var title: String? = null
                 http.newCall(searchReq).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        val arr = Json.parseToJsonElement(resp.body?.string().orEmpty()).jsonArray
+                        val arr = Json.parseToJsonElement(resp.body.string()).jsonArray
                         if (arr.size >= 2) {
                             title = arr[1].jsonArray.firstOrNull()?.jsonPrimitive?.content
                         }
@@ -253,12 +253,12 @@ object DirectActionEngine {
                 }
                 if (!title.isNullOrBlank()) {
                     val sumReq = Request.Builder()
-                        .url("https://en.wikipedia.org/api/rest_v1/page/summary/${URLEncoder.encode(title!!.replace(' ', '_'), "UTF-8")}")
+                        .url("https://en.wikipedia.org/api/rest_v1/page/summary/${URLEncoder.encode(title.replace(' ', '_'), "UTF-8")}")
                         .header("User-Agent", "HOPE/1.0 (Android)")
                         .build()
                     http.newCall(sumReq).execute().use { resp ->
                         if (resp.isSuccessful) {
-                            val obj = Json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                            val obj = Json.parseToJsonElement(resp.body.string()).jsonObject
                             val extract = obj["extract"]?.jsonPrimitive?.content.orEmpty()
                             if (extract.isNotBlank()) results.add("$title: ${extract.take(650)}")
                         }
