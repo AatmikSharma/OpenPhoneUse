@@ -67,7 +67,9 @@ import com.phoneuse.app.AuthMode
 import com.phoneuse.i18n.tr
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.glass.LiquidSpring
+import com.phoneuse.ui.glass.CoreOrbState
 import com.phoneuse.ui.glass.HoloCoreOrb
+import com.phoneuse.ui.theme.PuSwitch
 import com.phoneuse.ui.glass.hudCorners
 import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.theme.ButtonKind
@@ -109,6 +111,7 @@ internal fun LiveDialog(close: () -> Unit) {
     val connected by PhoneUseAccessibilityService.connected.collectAsState()
     val busy by AppGraph.runner.running.collectAsState()
     var mode by remember { mutableStateOf(LiveModeChoice.HANDS_FREE) }
+    var shareScreen by remember { mutableStateOf(false) }
     var key by remember { mutableStateOf("") }
     var starting by remember { mutableStateOf(false) }
     fun start() {
@@ -120,7 +123,8 @@ internal fun LiveDialog(close: () -> Unit) {
                 context.startForegroundService(
                     Intent(context, LiveService::class.java)
                         .putExtra(LiveService.CONTROL, control)
-                        .putExtra(LiveService.HANDS_FREE, handsFree),
+                        .putExtra(LiveService.HANDS_FREE, handsFree)
+                        .putExtra(LiveService.SHARE_SCREEN, shareScreen),
                 )
                 close()
             } catch (_: Exception) {
@@ -174,7 +178,7 @@ internal fun LiveDialog(close: () -> Unit) {
             Text(
                 when (mode) {
                     LiveModeChoice.HANDS_FREE -> tr(
-                        "Zero-friction autonomous control: HOPE executes your commands end-to-end continuously until finished, learns workflows you guide, and respects Boss Voice Lock.",
+                        "Autonomous control with Hard Rule 4 safety: payments, sending messages, deleting anything, and security changes ALWAYS pause for your confirmation.",
                         "대화하면서 작업을 끝까지 수행해요. 결제·전송·삭제·비밀번호는 항상 확인해요.",
                     )
                     LiveModeChoice.CONFIRM_STEPS -> tr(
@@ -190,6 +194,21 @@ internal fun LiveDialog(close: () -> Unit) {
                 fontSize = 13.5.sp,
                 lineHeight = 19.sp,
             )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(pu.sunken)
+                    .border(1.dp, if (shareScreen) pu.accentBorder else pu.line, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Share screen with HOPE", "화면 공유 시작"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = pu.text)
+                    Text(tr("Off by default · one-tap stop always visible", "기본 꺼짐 · 언제든 원탭 중지"), fontSize = 11.5.sp, color = pu.textSub)
+                }
+                PuSwitch(checked = shareScreen, onCheckedChange = { if (!starting) shareScreen = it }, label = "Share screen")
+            }
             if (hasKey == false) {
                 OutlinedTextField(
                     key,
@@ -242,6 +261,9 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
     val teachingName by panel.teachingName.collectAsState()
     val voiceLocked by VoiceAuthEngine.lockEnabled.collectAsState()
     val voiceAuthOk by VoiceAuthEngine.speakerAuthorized.collectAsState()
+    val sharingScreen by panel.sharingScreen.collectAsState()
+    val audioRoute by panel.audioRoute.collectAsState()
+    val hasError by panel.hasError.collectAsState()
     var draft by remember { mutableStateOf("") }
     fun edit(value: Boolean) {
         panel.editing.value = value
@@ -261,12 +283,18 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val dockOrbState = when {
+                    hasError -> CoreOrbState.ERROR
+                    proposal != null -> CoreOrbState.CONFIRMING
+                    stepCount > 0 -> CoreOrbState.ACTING
+                    speaking -> CoreOrbState.SPEAKING
+                    mic && level > 0.08f -> CoreOrbState.LISTENING
+                    else -> CoreOrbState.IDLE
+                }
                 HoloCoreOrb(
                     size = 42.dp,
                     voiceLevel = if (mic) level else 0f,
-                    speaking = speaking || mic,
-                    working = stepCount > 0,
-                    asking = proposal != null,
+                    orbState = dockOrbState,
                     dense = false,
                 )
                 Column(Modifier.weight(1f)) {
@@ -310,8 +338,46 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
                     if (editing) tr("Close input", "입력 닫기") else tr("Type instruction", "글로 지시"),
                     { edit(!editing) },
                 )
+                IconBtn(
+                    PuIcons.Screen,
+                    if (sharingScreen) tr("Stop screen share", "화면 공유 중지") else tr("Start screen share", "화면 공유 시작"),
+                    { panel.sharingScreen.value = !sharingScreen },
+                    tint = if (sharingScreen) pu.accent else pu.textSub,
+                )
                 IconBtn(if (atTop) PuIcons.ChevronDown else PuIcons.ChevronUp, tr("Move bar", "위치 이동"), move)
                 PuButton(tr("Stop", "종료"), stop, kind = ButtonKind.DANGER, height = 40.dp, fontSize = 13)
+            }
+            if (sharingScreen) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(pu.accentSoft)
+                        .border(1.dp, pu.accentBorder, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        "SCREEN SHARED · AUDIO:$audioRoute",
+                        fontFamily = PuMono,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = pu.accentText,
+                    )
+                    Text(
+                        "STOP SHARE",
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(pu.danger)
+                            .clickable(role = Role.Button) { panel.sharingScreen.value = false }
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        fontFamily = PuMono,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                }
             }
             if (editing) {
                 val requester = remember { FocusRequester() }

@@ -65,7 +65,8 @@ class LiveService : Service() {
         }
         val control = intent?.getBooleanExtra(CONTROL, true) ?: true
         val handsFree = control && (intent?.getBooleanExtra(HANDS_FREE, true) ?: true)
-        val panel = LivePanel(control = control, handsFree = handsFree)
+        val shareScreen = intent?.getBooleanExtra(SHARE_SCREEN, false) == true
+        val panel = LivePanel(control = control, handsFree = handsFree, initialScreenShare = shareScreen)
         val live = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 session(panel)
@@ -161,6 +162,7 @@ class LiveService : Service() {
                 while (isActive) {
                     panel.level.value = audio.inputLevel
                     panel.speaking.value = audio.isSpeaking
+                    panel.audioRoute.value = audio.activeRouteLabel
                     delay(33)
                 }
             }
@@ -302,6 +304,7 @@ class LiveService : Service() {
     companion object {
         const val CONTROL = "control"
         const val HANDS_FREE = "hands_free"
+        const val SHARE_SCREEN = "share_screen"
         private const val STOP = "com.phoneuse.live.STOP"
         private const val NOTIFICATION_ID = 0x5012
     }

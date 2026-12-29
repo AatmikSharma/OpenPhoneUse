@@ -1,25 +1,36 @@
 package com.phoneuse.agent
 
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.security.KeyStore
 import java.text.SimpleDateFormat
+import java.util.Base64
 import java.util.Date
 import java.util.Locale
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Persistent unified memory engine & Person-Sorted Memory Vault for HOPE (Boss / Aatmik Sharma):
- * - Automatically sorts facts into dedicated Person Folders (Boss, Mom, Dad, Brother, Sister,
- *   Aaradhya, Aarsh, Chiya, Family, or any custom person/friend name Boss mentions!).
- * - Correction Ledger (Boss's latest corrections always take top priority).
- * - Persistent cross-session Chat & Live conversation log.
- * - Associative keyword recall across all folders, corrections, and turns.
+ * F4 Encrypted Long-Term Memory Vault for HOPE (Boss / Aatmik Sharma):
+ * - Encrypted at rest with Android Keystore AES-256-GCM (safe fallback in JVM unit tests).
+ * - Stores people, preferences, habits, and past tasks with explicit source, date, and pin flag.
+ * - Full view, search, edit, pin, and delete support.
+ * - Newer facts automatically replace older ones on the same topic/person key.
+ * - Strictly blocks passwords, OTPs, PINs, API keys, and payment card numbers via [SensitiveDataFilter].
  */
 object HopeMemoryStore {
-    private const val STORE_FILE = "memory_v3.tsv"
-    private const val LEGACY_FILE = "memory_v2.tsv"
-    private const val MAX_FACTS = 220
+    private const val ENC_FILE = "memory_v4.enc"
+    private const val PLAIN_FALLBACK_FILE = "memory_v4.tsv"
+    private const val LEGACY_V3 = "memory_v3.tsv"
+    private const val LEGACY_V2 = "memory_v2.tsv"
+    private const val KEY_ALIAS = "hope_memory_aes256_gcm_v1"
+    private const val MAX_FACTS = 260
     private const val MAX_CORRECTIONS = 80
     private const val MAX_TURNS = 180
 
@@ -27,8 +38,10 @@ object HopeMemoryStore {
         val id: Long,
         val timestampMs: Long,
         val personFolder: String,
-        val category: String,
+        val category: String, // "person", "preference", "habit", "task", "family", "profile", "general"
         val text: String,
+        val source: String = "Chat",
+        val pinned: Boolean = false,
     )
 
     data class CorrectionEntry(
@@ -50,6 +63,10 @@ object HopeMemoryStore {
 
     @Volatile
     private var attached: Boolean = false
+
+    @Volatile
+    var encryptedAtRest: Boolean = false
+        private set
 
     private var nextId: Long = 1L
     private val facts = ArrayList<MemoryFact>()
@@ -86,7 +103,6 @@ object HopeMemoryStore {
         }
     }
 
-    /** Detects which person's folder a statement belongs to based on relationship keywords & names. */
     fun detectPersonFolder(text: String, explicitPerson: String? = null): String {
         val given = explicitPerson?.let(::clean)?.take(32)?.takeIf { it.isNotBlank() }
         if (given != null) return normalizeFolderName(given)
@@ -113,18 +129,44 @@ object HopeMemoryStore {
         }
     }
 
-    fun rememberFact(rawText: String, category: String = "general", personFolder: String? = null): Boolean {
+    /**
+     * Saves a fact if it passes [SensitiveDataFilter].
+     * Automatically replaces older facts with the same exact text OR same topic key ("key: value" / "key is value").
+     */
+    fun rememberFact(
+        rawText: String,
+        category: String = "general",
+        personFolder: String? = null,
+        source: String = "Live",
+        pinned: Boolean = false,
+    ): Boolean {
         if (!attached) return false
+        if (!SensitiveDataFilter.isSafeToStore(rawText)) return false
         val text = clean(rawText).take(240)
         val cat = clean(category).lowercase(Locale.US).ifBlank { "general" }.take(24)
+        val src = clean(source).ifBlank { "Live" }.take(24)
         if (text.length < 3) return false
         val folder = detectPersonFolder(text, personFolder)
+        val newTopicKey = extractTopicKey(text)
+
         synchronized(lock) {
-            val dup = facts.indexOfFirst { it.text.equals(text, ignoreCase = true) && it.personFolder.equals(folder, ignoreCase = true) }
-            if (dup >= 0) facts.removeAt(dup)
-            facts.add(MemoryFact(nextId++, System.currentTimeMillis(), folder, cat, text))
+            var inheritPin = pinned
+            val it = facts.iterator()
+            while (it.hasNext()) {
+                val existing = it.next()
+                val sameFolder = existing.personFolder.equals(folder, ignoreCase = true)
+                val sameText = existing.text.equals(text, ignoreCase = true)
+                val sameTopic = sameFolder && newTopicKey != null && extractTopicKey(existing.text) == newTopicKey
+                if (sameText || sameTopic) {
+                    if (existing.pinned) inheritPin = true
+                    it.remove()
+                }
+            }
+            facts.add(MemoryFact(nextId++, System.currentTimeMillis(), folder, cat, text, src, inheritPin))
             if (facts.size > MAX_FACTS) {
-                facts.subList(0, facts.size - MAX_FACTS).clear()
+                // Evict oldest unpinned fact first
+                val victim = facts.indexOfFirst { !it.pinned }
+                if (victim >= 0) facts.removeAt(victim) else facts.removeAt(0)
             }
             saveLocked()
             _version.value += 1
@@ -132,9 +174,42 @@ object HopeMemoryStore {
         return true
     }
 
-    /** Automatically inspects Boss's messages for person-related preference/trait notes and sorts them into folders. */
-    fun autoCapturePersonHint(rawText: String) {
-        if (!attached) return
+    /** Edits an existing memory fact in-place (rejects secrets via SensitiveDataFilter). */
+    fun editFact(id: Long, newText: String, newFolder: String? = null, newCategory: String? = null): Boolean {
+        if (!SensitiveDataFilter.isSafeToStore(newText)) return false
+        val cleaned = clean(newText).take(240)
+        if (cleaned.length < 3) return false
+        synchronized(lock) {
+            val idx = facts.indexOfFirst { it.id == id }
+            if (idx < 0) return false
+            val old = facts[idx]
+            val updatedFolder = newFolder?.let { normalizeFolderName(it) }?.takeIf { it.isNotBlank() } ?: old.personFolder
+            val updatedCat = newCategory?.let(::clean)?.lowercase(Locale.US)?.takeIf { it.isNotBlank() } ?: old.category
+            facts[idx] = old.copy(
+                timestampMs = System.currentTimeMillis(),
+                personFolder = updatedFolder,
+                category = updatedCat,
+                text = cleaned,
+                source = "Edited",
+            )
+            saveLocked()
+            _version.value += 1
+            return true
+        }
+    }
+
+    fun togglePin(id: Long): Boolean = synchronized(lock) {
+        val idx = facts.indexOfFirst { it.id == id }
+        if (idx < 0) return false
+        val old = facts[idx]
+        facts[idx] = old.copy(pinned = !old.pinned)
+        saveLocked()
+        _version.value += 1
+        facts[idx].pinned
+    }
+
+    fun autoCapturePersonHint(rawText: String, source: String = "Live") {
+        if (!attached || !SensitiveDataFilter.isSafeToStore(rawText)) return
         val text = clean(rawText)
         if (text.length < 10) return
         val lower = text.lowercase(Locale.US)
@@ -142,11 +217,11 @@ object HopeMemoryStore {
             lower.contains(" pasand") || lower.contains(" birthday") || lower.contains(" name is ") ||
             lower.contains(" naam ") || lower.contains(" is my ") || lower.contains(" lives in ") ||
             lower.contains(" studies ") || lower.contains(" favorite ") || lower.contains(" favourite ") ||
-            lower.contains(" hates ") || lower.contains(" remembers ") || lower.startsWith("remember ")
+            lower.contains(" hates ") || lower.startsWith("remember ")
         if (!looksLikeFact) return
         val folder = detectPersonFolder(text)
         if (folder != "Boss" || lower.startsWith("remember ")) {
-            rememberFact(text, category = "person", personFolder = folder)
+            rememberFact(text, category = "person", personFolder = folder, source = source)
         }
     }
 
@@ -159,7 +234,6 @@ object HopeMemoryStore {
         removed
     }
 
-    /** Returns sorted list of (folderName, itemCount) for the interactive Memory Vault UI. */
     fun listFolders(): List<Pair<String, Int>> = synchronized(lock) {
         val counts = LinkedHashMap<String, Int>()
         val priority = listOf("Boss", "Mom", "Dad", "Brother", "Sister", "Aaradhya", "Family", "Grandparents")
@@ -175,13 +249,24 @@ object HopeMemoryStore {
         counts.entries.map { it.key to it.value }
     }
 
-    fun factsForFolder(folder: String?): List<MemoryFact> = synchronized(lock) {
-        if (folder.isNullOrBlank() || folder.equals("All", ignoreCase = true)) {
-            facts.asReversed()
-        } else {
-            facts.filter { it.personFolder.equals(folder, ignoreCase = true) }.asReversed()
-        }
+    /** Returns facts sorted with pinned entries first, then newest first; optionally filtered by folder and search query. */
+    fun queryFacts(folder: String? = null, search: String = ""): List<MemoryFact> = synchronized(lock) {
+        val q = clean(search).lowercase(Locale.US)
+        facts
+            .filter { f ->
+                val folderOk = folder.isNullOrBlank() || folder.equals("All", ignoreCase = true) ||
+                    f.personFolder.equals(folder, ignoreCase = true)
+                val searchOk = q.isBlank() ||
+                    f.text.lowercase(Locale.US).contains(q) ||
+                    f.personFolder.lowercase(Locale.US).contains(q) ||
+                    f.category.lowercase(Locale.US).contains(q) ||
+                    f.source.lowercase(Locale.US).contains(q)
+                folderOk && searchOk
+            }
+            .sortedWith(compareByDescending<MemoryFact> { it.pinned }.thenByDescending { it.timestampMs })
     }
+
+    fun factsForFolder(folder: String?): List<MemoryFact> = queryFacts(folder = folder, search = "")
 
     fun folderReportText(person: String): String = synchronized(lock) {
         val norm = normalizeFolderName(person)
@@ -190,16 +275,18 @@ object HopeMemoryStore {
                 it.text.contains(person, ignoreCase = true)
         }
         if (matched.isEmpty()) return "No memories saved in folder '$norm' yet."
+        val fmt = SimpleDateFormat("dd MMM yyyy", Locale.US)
         buildString {
             appendLine("[Folder: $norm (${matched.size} memories)]")
             matched.forEachIndexed { idx, f ->
-                appendLine("${idx + 1}. (${f.category}) ${f.text}")
+                val pin = if (f.pinned) "[PIN] " else ""
+                appendLine("${idx + 1}. $pin(${f.category} · ${f.source} · ${fmt.format(Date(f.timestampMs))}) ${f.text}")
             }
         }.trimEnd()
     }
 
     fun recordCorrection(rawTopic: String, rawCorrection: String): Boolean {
-        if (!attached) return false
+        if (!attached || !SensitiveDataFilter.isSafeToStore(rawCorrection)) return false
         val topic = clean(rawTopic).take(80)
         val corr = clean(rawCorrection).take(220)
         if (corr.length < 2) return false
@@ -218,7 +305,7 @@ object HopeMemoryStore {
     }
 
     fun recordTurn(channel: String, role: String, rawText: String) {
-        if (!attached) return
+        if (!attached || !SensitiveDataFilter.isSafeToStore(rawText)) return
         val text = clean(rawText).take(320)
         if (text.length < 2) return
         val ch = clean(channel).uppercase(Locale.US).take(8)
@@ -239,7 +326,7 @@ object HopeMemoryStore {
             saveLocked()
             _version.value += 1
         }
-        if (r == "BOSS") autoCapturePersonHint(text)
+        if (r == "BOSS") autoCapturePersonHint(text, source = ch)
     }
 
     fun recall(query: String, extraMemories: List<String> = emptyList(), limit: Int = 14): String = synchronized(lock) {
@@ -265,9 +352,10 @@ object HopeMemoryStore {
             if (sc > 0) hits.add((sc + 5) to line)
         }
         for (f in facts) {
-            val line = "[FOLDER:${f.personFolder}/${f.category}] ${f.text}"
+            val pinBoost = if (f.pinned) 3 else 0
+            val line = "[FOLDER:${f.personFolder}/${f.category} · ${f.source}] ${f.text}"
             val sc = score(line)
-            if (sc > 0) hits.add((sc + 3) to line)
+            if (sc > 0) hits.add((sc + 3 + pinBoost) to line)
         }
         for (em in extraMemories) {
             val line = "[SAVED_MEMORY] ${clean(em)}"
@@ -298,9 +386,10 @@ object HopeMemoryStore {
         }
         val grouped = facts.groupBy { it.personFolder }
         if (grouped.isNotEmpty()) {
-            sb.appendLine("Person-Sorted Memory Folders (auto-organized by HOPE):")
+            sb.appendLine("Encrypted Long-Term Memory (pinned & newest facts per person):")
             for ((folder, list) in grouped) {
-                val items = list.takeLast(4).joinToString("; ") { it.text }
+                val ordered = list.sortedWith(compareByDescending<MemoryFact> { it.pinned }.thenByDescending { it.timestampMs })
+                val items = ordered.take(4).joinToString("; ") { it.text }
                 sb.appendLine("- [$folder] $items")
             }
         }
@@ -314,7 +403,7 @@ object HopeMemoryStore {
             recentLines.add("[${t.channel}/${t.role}] ${t.text}")
         }
         if (recentLines.isNotEmpty()) {
-            sb.appendLine("Recent Cross-Session Conversation Context (continue naturally):")
+            sb.appendLine("Recent Cross-Session Conversation Context:")
             recentLines.takeLast(16).forEach { sb.appendLine("- $it") }
         }
         sb.toString().trimEnd()
@@ -324,13 +413,15 @@ object HopeMemoryStore {
 
     fun summaryReport(): String = synchronized(lock) {
         val sb = StringBuilder()
-        sb.appendLine("=== HOPE Person Memory Vault ===")
+        val encTag = if (encryptedAtRest) "AES-256-GCM" else "LOCAL"
+        sb.appendLine("=== HOPE Memory Vault ($encTag) ===")
         sb.appendLine("Folders: ${listFolders().size} | Facts: ${facts.size} | Corrections: ${corrections.size} | Turns: ${turns.size}")
         for ((folder, count) in listFolders()) {
             sb.appendLine()
             sb.appendLine("[$folder ($count)]")
-            facts.filter { it.personFolder.equals(folder, ignoreCase = true) }.takeLast(6).forEach { f ->
-                sb.appendLine("  * ${f.text}")
+            queryFacts(folder).take(6).forEach { f ->
+                val pin = if (f.pinned) "[PIN] " else ""
+                sb.appendLine("  * $pin(${f.source}) ${f.text}")
             }
         }
         if (corrections.isNotEmpty()) {
@@ -348,51 +439,104 @@ object HopeMemoryStore {
             turns.clear()
             nextId = 1L
             storageDir?.let {
-                runCatching { File(it, STORE_FILE).delete() }
-                runCatching { File(it, LEGACY_FILE).delete() }
+                runCatching { File(it, ENC_FILE).delete() }
+                runCatching { File(it, PLAIN_FALLBACK_FILE).delete() }
+                runCatching { File(it, LEGACY_V3).delete() }
+                runCatching { File(it, LEGACY_V2).delete() }
             }
             seedInitialFamilyIfEmptyLocked()
             _version.value += 1
         }
     }
 
+    private fun extractTopicKey(text: String): String? {
+        val colonIdx = text.indexOf(':')
+        if (colonIdx in 3..32) {
+            return text.substring(0, colonIdx).trim().lowercase(Locale.US)
+        }
+        val m = Regex("^([A-Za-z ]{3,28})\\s+(?:is|are|likes|prefers)\\s+", RegexOption.IGNORE_CASE).find(text)
+        return m?.groupValues?.getOrNull(1)?.trim()?.lowercase(Locale.US)
+    }
+
     private fun seedInitialFamilyIfEmptyLocked() {
         if (facts.isNotEmpty()) return
         val now = System.currentTimeMillis()
-        facts.add(MemoryFact(nextId++, now, "Boss", "profile", "Aatmik Sharma — Kota, Rajasthan; Class 11 Commerce, CLAT 2028 (PW Zenith Pro), Xiaomi Pad 6 builder, Godot (crown-of-glyphs), Pixar Lab YouTube Shorts."))
-        facts.add(MemoryFact(nextId++, now, "Mom", "family", "Preeti (Preety Gautam) — Boss's mother in the Sharma household in Kota."))
-        facts.add(MemoryFact(nextId++, now, "Family", "family", "Known Sharma family & household members: Abhishek Sharma, Aaradhya, Ramswaroop Sharma, Mithilesh, Archana, Arpita, Kunal, Navneet, Aarsh, Kanupriya, Chiya (update exact roles via Correction Ledger anytime Boss clarifies)."))
+        facts.add(MemoryFact(nextId++, now, "Boss", "profile", "Aatmik Sharma — Kota, Rajasthan; Class 11 Commerce, CLAT 2028 (PW Zenith Pro), Xiaomi Pad 6 builder, Godot (crown-of-glyphs), Pixar Lab.", "OwnerProfile", pinned = true))
+        facts.add(MemoryFact(nextId++, now, "Mom", "family", "Preeti (Preety Gautam) — Boss's mother in Kota.", "OwnerProfile", pinned = true))
+        facts.add(MemoryFact(nextId++, now, "Family", "family", "Sharma household & family circle: Abhishek Sharma, Aaradhya, Ramswaroop Sharma, Mithilesh, Archana, Arpita, Kunal, Navneet, Aarsh, Kanupriya, Chiya.", "OwnerProfile", pinned = false))
         saveLocked()
     }
 
     private fun clean(s: String): String =
         s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
 
+    private fun getOrCreateKeystoreKey(): SecretKey? = runCatching {
+        val ks = KeyStore.getInstance("AndroidKeyStore")
+        ks.load(null)
+        (ks.getKey(KEY_ALIAS, null) as? SecretKey) ?: run {
+            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+            gen.init(spec)
+            gen.generateKey()
+        }
+    }.getOrNull()
+
+    private fun serializePayload(): String = buildString {
+        for (f in facts) {
+            append("FACT4\t").append(f.id).append('\t')
+                .append(f.timestampMs).append('\t')
+                .append(clean(f.personFolder)).append('\t')
+                .append(clean(f.category)).append('\t')
+                .append(clean(f.source)).append('\t')
+                .append(f.pinned).append('\t')
+                .append(clean(f.text)).append('\n')
+        }
+        for (c in corrections) {
+            append("CORR\t").append(c.id).append('\t')
+                .append(c.timestampMs).append('\t')
+                .append(clean(c.topic)).append('\t')
+                .append(clean(c.correction)).append('\n')
+        }
+        for (t in turns) {
+            append("TURN\t").append(t.timestampMs).append('\t')
+                .append(clean(t.channel)).append('\t')
+                .append(clean(t.role)).append('\t')
+                .append(clean(t.text)).append('\n')
+        }
+    }
+
     private fun saveLocked() {
         val dir = storageDir ?: return
-        runCatching {
-            File(dir, STORE_FILE).bufferedWriter().use { out ->
-                for (f in facts) {
-                    out.append("FACT3\t").append(f.id.toString()).append('\t')
-                        .append(f.timestampMs.toString()).append('\t')
-                        .append(clean(f.personFolder)).append('\t')
-                        .append(clean(f.category)).append('\t')
-                        .append(clean(f.text)).append('\n')
-                }
-                for (c in corrections) {
-                    out.append("CORR\t").append(c.id.toString()).append('\t')
-                        .append(c.timestampMs.toString()).append('\t')
-                        .append(clean(c.topic)).append('\t')
-                        .append(clean(c.correction)).append('\n')
-                }
-                for (t in turns) {
-                    out.append("TURN\t").append(t.timestampMs.toString()).append('\t')
-                        .append(clean(t.channel)).append('\t')
-                        .append(clean(t.role)).append('\t')
-                        .append(clean(t.text)).append('\n')
-                }
+        val payload = serializePayload()
+        val key = getOrCreateKeystoreKey()
+        if (key != null) {
+            val savedEncrypted = runCatching {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, key)
+                val iv = cipher.iv
+                val ct = cipher.doFinal(payload.toByteArray(Charsets.UTF_8))
+                val blob = Base64.getEncoder().encodeToString(iv) + ":" + Base64.getEncoder().encodeToString(ct)
+                File(dir, ENC_FILE).writeText(blob)
+                // Remove unencrypted legacy files once encrypted store succeeds
+                File(dir, PLAIN_FALLBACK_FILE).delete()
+                File(dir, LEGACY_V3).delete()
+                File(dir, LEGACY_V2).delete()
+                true
+            }.getOrDefault(false)
+            if (savedEncrypted) {
+                encryptedAtRest = true
+                return
             }
         }
+        encryptedAtRest = false
+        runCatching { File(dir, PLAIN_FALLBACK_FILE).writeText(payload) }
     }
 
     private fun loadLocked() {
@@ -401,34 +545,63 @@ object HopeMemoryStore {
         turns.clear()
         nextId = 1L
         val dir = storageDir ?: return
-        val file = File(dir, STORE_FILE).takeIf { it.isFile } ?: File(dir, LEGACY_FILE).takeIf { it.isFile } ?: return
-        runCatching {
-            file.forEachLine { line ->
-                val p = line.split('\t')
-                when (p.firstOrNull()) {
-                    "FACT3" -> if (p.size >= 6) {
-                        val id = p[1].toLongOrNull() ?: nextId++
-                        if (id >= nextId) nextId = id + 1
-                        val ts = p[2].toLongOrNull() ?: 0L
-                        facts.add(MemoryFact(id, ts, p[3], p[4], p[5]))
-                    }
-                    "FACT" -> if (p.size >= 5) {
-                        val id = p[1].toLongOrNull() ?: nextId++
-                        if (id >= nextId) nextId = id + 1
-                        val ts = p[2].toLongOrNull() ?: 0L
-                        val folder = detectPersonFolder(p[4])
-                        facts.add(MemoryFact(id, ts, folder, p[3], p[4]))
-                    }
-                    "CORR" -> if (p.size >= 5) {
-                        val id = p[1].toLongOrNull() ?: nextId++
-                        if (id >= nextId) nextId = id + 1
-                        val ts = p[2].toLongOrNull() ?: 0L
-                        corrections.add(CorrectionEntry(id, ts, p[3], p[4]))
-                    }
-                    "TURN" -> if (p.size >= 5) {
-                        val ts = p[1].toLongOrNull() ?: 0L
-                        turns.add(ConversationTurn(ts, p[2], p[3], p[4]))
-                    }
+
+        val encFile = File(dir, ENC_FILE)
+        var rawText: String? = null
+        if (encFile.isFile) {
+            val key = getOrCreateKeystoreKey()
+            if (key != null) {
+                rawText = runCatching {
+                    val parts = encFile.readText().trim().split(':')
+                    if (parts.size == 2) {
+                        val iv = Base64.getDecoder().decode(parts[0])
+                        val ct = Base64.getDecoder().decode(parts[1])
+                        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+                        encryptedAtRest = true
+                        String(cipher.doFinal(ct), Charsets.UTF_8)
+                    } else null
+                }.getOrNull()
+            }
+        }
+        if (rawText == null) {
+            val fallback = File(dir, PLAIN_FALLBACK_FILE).takeIf { it.isFile }
+                ?: File(dir, LEGACY_V3).takeIf { it.isFile }
+                ?: File(dir, LEGACY_V2).takeIf { it.isFile }
+            rawText = fallback?.let { runCatching { it.readText() }.getOrNull() }
+        }
+        if (rawText.isNullOrBlank()) return
+
+        for (line in rawText.lineSequence()) {
+            val p = line.split('\t')
+            when (p.firstOrNull()) {
+                "FACT4" -> if (p.size >= 8) {
+                    val id = p[1].toLongOrNull() ?: nextId++
+                    if (id >= nextId) nextId = id + 1
+                    val ts = p[2].toLongOrNull() ?: 0L
+                    facts.add(MemoryFact(id, ts, p[3], p[4], p[7], source = p[5], pinned = p[6].toBoolean()))
+                }
+                "FACT3" -> if (p.size >= 6) {
+                    val id = p[1].toLongOrNull() ?: nextId++
+                    if (id >= nextId) nextId = id + 1
+                    val ts = p[2].toLongOrNull() ?: 0L
+                    facts.add(MemoryFact(id, ts, p[3], p[4], p[5], source = "Migrated"))
+                }
+                "FACT" -> if (p.size >= 5) {
+                    val id = p[1].toLongOrNull() ?: nextId++
+                    if (id >= nextId) nextId = id + 1
+                    val ts = p[2].toLongOrNull() ?: 0L
+                    facts.add(MemoryFact(id, ts, detectPersonFolder(p[4]), p[3], p[4], source = "Migrated"))
+                }
+                "CORR" -> if (p.size >= 5) {
+                    val id = p[1].toLongOrNull() ?: nextId++
+                    if (id >= nextId) nextId = id + 1
+                    val ts = p[2].toLongOrNull() ?: 0L
+                    corrections.add(CorrectionEntry(id, ts, p[3], p[4]))
+                }
+                "TURN" -> if (p.size >= 5) {
+                    val ts = p[1].toLongOrNull() ?: 0L
+                    turns.add(ConversationTurn(ts, p[2], p[3], p[4]))
                 }
             }
         }

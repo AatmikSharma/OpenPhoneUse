@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -63,19 +64,23 @@ import com.phoneuse.agent.DirectActionEngine
 import com.phoneuse.agent.EmotionEngine
 import com.phoneuse.agent.FeatureForge
 import com.phoneuse.agent.HopeMemoryStore
+import com.phoneuse.agent.ProactiveEngine
 import com.phoneuse.agent.StepProfiler
+import com.phoneuse.agent.TaskLoopGuard
 import com.phoneuse.agent.resolveRevancedMusicPackage
 import com.phoneuse.app.AppGraph
 import com.phoneuse.live.LiveDialog
 import com.phoneuse.live.VoiceAuthEngine
 import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.ui.glass.CoreOrbState
+import com.phoneuse.ui.glass.DeviceTilt
+import com.phoneuse.ui.glass.GraphicsSettings
 import com.phoneuse.ui.glass.HoloCoreOrb
 import com.phoneuse.ui.glass.hudCorners
 import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.glass.liquidPress
-import com.phoneuse.ui.glass.sciFiSweep
+import com.phoneuse.ui.glass.rememberDeviceTilt
 import com.phoneuse.ui.theme.ButtonKind
-import com.phoneuse.ui.theme.ButtonPair
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
@@ -88,8 +93,10 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * HOPE CORE HUD — Full Sci-Fi Monochrome Black & White Liquid Glass Cockpit.
- * Every single graph, telemetry bar, mood readout, forged tile, and button is 100% live and productive.
+ * HOPE Spacecraft Instrument Console:
+ * - Industrial graphite & near-black Liquid Glass with ONE signal colour (Amber) and ONE warning colour (Red).
+ * - Strict 4/8/16/24dp spacing grid, left-aligned typography, gentle device tilt 3D perspective.
+ * - Zero sparkle icons, zero filler HUD strings, zero decorative dead controls.
  */
 @Composable
 fun HopeHudScreen(
@@ -102,38 +109,49 @@ fun HopeHudScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val tilt by rememberDeviceTilt()
+    val gfx by GraphicsSettings.state.collectAsState()
     val uiCfg by FeatureForge.uiConfig.collectAsState()
     val customFeatures by FeatureForge.features.collectAsState()
     val moodState by EmotionEngine.state.collectAsState()
-    val brainVer by AdaptiveBrain.version.collectAsState()
-    val memVer by HopeMemoryStore.version.collectAsState()
+    val proactiveSuggestions by ProactiveEngine.suggestions.collectAsState()
+    val proactiveCfg by ProactiveEngine.config.collectAsState()
+    val taskEntries by TaskLoopGuard.log.collectAsState()
     val profVer by StepProfiler.version.collectAsState()
+    val memVer by HopeMemoryStore.version.collectAsState()
+    val brainVer by AdaptiveBrain.version.collectAsState()
     val voiceLocked by VoiceAuthEngine.lockEnabled.collectAsState()
     val voiceEnrolled by VoiceAuthEngine.enrolled.collectAsState()
     val accessOn by PhoneUseAccessibilityService.connected.collectAsState()
 
-    // Real live RAM telemetry history (polls Android ActivityManager every 2s)
     var telemetry by remember { mutableStateOf(DirectActionEngine.readTelemetry(context)) }
     val ramHistory = remember { mutableStateListOf<Float>() }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(gfx.lowPowerMode) {
         while (true) {
             val snap = withContext(Dispatchers.IO) { DirectActionEngine.readTelemetry(context) }
             telemetry = snap
             ramHistory.add(snap.ramUsedPct.toFloat())
             if (ramHistory.size > 24) ramHistory.removeAt(0)
-            delay(2000)
+            ProactiveEngine.refreshSuggestions(snap.batteryPct, snap.batteryTempC, snap.charging)
+            delay(if (gfx.lowPowerMode) 6000L else 2200L)
         }
     }
 
     val latencyHistory = remember(profVer) { StepProfiler.recentLatencies(16) }
     val avgLatency = remember(profVer) { StepProfiler.avgLatencyMs() }
-    val corner = uiCfg.cornerRadiusDp.dp
-    val cardShape = RoundedCornerShape(corner)
+    val folderCount = remember(memVer) { HopeMemoryStore.listFolders().size }
+    val memCount = remember(memVer) { HopeMemoryStore.compactCount() }
+    val workflowCount = remember(brainVer) { AdaptiveBrain.allWorkflows().size }
+
+    val corner = uiCfg.cornerRadiusDp.coerceIn(10, 20).dp
+    val panelShape = RoundedCornerShape(corner)
 
     var liveOpen by remember { mutableStateOf(false) }
     var vaultOpen by remember { mutableStateOf(false) }
+    var timelineOpen by remember { mutableStateOf(false) }
+    var proactiveOpen by remember { mutableStateOf(false) }
     var voiceLockOpen by remember { mutableStateOf(false) }
-    var brainOpen by remember { mutableStateOf(false) }
+    var workflowsOpen by remember { mutableStateOf(false) }
     var forgeOpen by remember { mutableStateOf(false) }
     var webIntelOpen by remember { mutableStateOf(false) }
     var directResultTitle by remember { mutableStateOf<String?>(null) }
@@ -150,7 +168,7 @@ fun HopeHudScreen(
         scope.launch {
             when (feat.actionType) {
                 "BRIEFING" -> {
-                    showResult("HOPE // BRIEFING", "Scanning telemetry & live intel…")
+                    showResult("BRIEFING", "Gathering telemetry and local intel…")
                     directResultBody = DirectActionEngine.buildBriefing(context, AppGraph.http)
                 }
                 "FOCUS" -> {
@@ -158,12 +176,10 @@ fun HopeHudScreen(
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
                 "WEB_SEARCH" -> {
-                    showResult("WEB INTEL // ${feat.name.uppercase()}", "Fetching silently…")
+                    showResult(feat.name.uppercase(), "Querying silently…")
                     directResultBody = DirectActionEngine.webSearchInstant(AppGraph.http, feat.payload)
                 }
-                "MATH" -> {
-                    showResult("CALC // ${feat.name.uppercase()}", DirectActionEngine.evaluateMath(feat.payload))
-                }
+                "MATH" -> showResult(feat.name.uppercase(), DirectActionEngine.evaluateMath(feat.payload))
                 "PLAY_MUSIC" -> {
                     val ok = withContext(Dispatchers.IO) {
                         val svc = PhoneUseAccessibilityService.instance
@@ -189,95 +205,130 @@ fun HopeHudScreen(
         modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // 1. Top Sci-Fi Monochrome System Status Strip
+        // 1. Instrument Header Bar (left-aligned identity + real hardware status + power/motion pills)
         Row(
-            Modifier
-                .widthIn(max = 780.dp)
-                .fillMaxWidth()
-                .liquidGlass(shape = CircleShape, cornerRadius = 22.dp, elevated = true)
-                .sciFiSweep(durationMs = 4200)
-                .padding(horizontal = 16.dp, vertical = 9.dp),
+            Modifier.widthIn(max = 820.dp).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                uiCfg.callsign,
-                fontFamily = PuMono,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.6.sp,
-                color = pu.text,
-                maxLines = 1,
-            )
-            Text(
-                "BAT:${telemetry.batteryPct}% · RAM:${telemetry.ramUsedPct}% · ${telemetry.networkLabel} · ${if (accessOn) "ACC:ON" else "ACC:OFF"}",
-                fontFamily = PuMono,
-                fontSize = 10.sp,
-                letterSpacing = 0.7.sp,
-                color = pu.textSub,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "HOPE",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.4.sp,
+                    color = pu.text,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (accessOn) pu.accent else pu.danger))
+                    Text(
+                        "${if (accessOn) "Accessibility active" else "Accessibility off"} · ${telemetry.batteryPct}% · ${telemetry.networkLabel}",
+                        fontFamily = PuMono,
+                        fontSize = 11.sp,
+                        color = pu.textSub,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                InstrumentPill(if (gfx.lowPowerMode) "ECO ON" else "ECO", gfx.lowPowerMode) {
+                    GraphicsSettings.setLowPowerMode(!gfx.lowPowerMode)
+                }
+                InstrumentPill(if (gfx.reducedMotion) "STILL" else "3D", !gfx.reducedMotion) {
+                    GraphicsSettings.setReducedMotion(!gfx.reducedMotion)
+                }
+            }
         }
 
-        // 2. Center 3D Monochrome Holographic Core Orb (Tap to launch HOPE Live!)
-        val orbSrc = remember { MutableInteractionSource() }
-        val orbSize = (138f * uiCfg.orbScale).coerceIn(104f, 176f).dp
-        Column(
-            Modifier.fillMaxWidth().padding(vertical = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        // 2. Asymmetric Spacecraft Primary Deck: 3D Core Orb (left) + Live Command & Mood Readout (right)
+        Row(
+            Modifier
+                .widthIn(max = 820.dp)
+                .fillMaxWidth()
+                .liquidGlass(shape = panelShape, cornerRadius = corner, elevated = true, tilt = tilt)
+                .hudCorners(amber = moodState.annoyance == 0)
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            val orbSrc = remember { MutableInteractionSource() }
+            val orbState = when (moodState.hopeMood) {
+                EmotionEngine.HopeMood.NARAAZ -> CoreOrbState.ERROR
+                EmotionEngine.HopeMood.ANNOYED -> CoreOrbState.CONFIRMING
+                EmotionEngine.HopeMood.FOCUSED -> CoreOrbState.ACTING
+                EmotionEngine.HopeMood.HAPPY, EmotionEngine.HopeMood.PLAYFUL -> CoreOrbState.SPEAKING
+                else -> CoreOrbState.IDLE
+            }
             HoloCoreOrb(
-                size = orbSize,
-                voiceLevel = if (moodState.hopeMood == EmotionEngine.HopeMood.ANNOYED || moodState.hopeMood == EmotionEngine.HopeMood.NARAAZ) 0.45f else 0.18f,
-                speaking = moodState.hopeMood == EmotionEngine.HopeMood.HAPPY || moodState.hopeMood == EmotionEngine.HopeMood.PLAYFUL,
-                working = moodState.hopeMood == EmotionEngine.HopeMood.FOCUSED,
-                asking = moodState.hopeMood == EmotionEngine.HopeMood.NARAAZ,
+                size = (116f * uiCfg.orbScale).coerceIn(92f, 138f).dp,
+                voiceLevel = if (moodState.annoyance > 0) 0.42f else 0.16f,
+                orbState = orbState,
+                tilt = tilt,
                 modifier = Modifier
-                    .liquidPress(orbSrc, intensity = 1.15f, cornerRadius = 90.dp)
+                    .liquidPress(orbSrc, intensity = 1.05f, cornerRadius = 70.dp)
                     .clickable(orbSrc, LocalIndication.current, role = Role.Button) { liveOpen = true },
                 dense = true,
             )
-            Text(
-                if (moodState.hopeMood == EmotionEngine.HopeMood.NARAAZ) "Boss... naraaz hoon. Pehle manao."
-                else "Ready, Boss. Tap Core for Live.",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.3).sp,
-                color = pu.text,
-            )
-            Text(
-                "MOOD:${moodState.hopeMood.hudLabel} · BOND:${moodState.bondScore}% · ${AdaptiveBrain.compactHudStatus()}",
-                fontFamily = PuMono,
-                fontSize = 10.5.sp,
-                letterSpacing = 1.0.sp,
-                color = pu.textSub,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    if (moodState.hopeMood == EmotionEngine.HopeMood.NARAAZ) "Naraaz — manao first, Boss"
+                    else "Ready, Boss",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = pu.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "State: ${orbState.label} · Mood: ${moodState.hopeMood.hudLabel} · Bond ${moodState.bondScore}%",
+                    fontFamily = PuMono,
+                    fontSize = 10.5.sp,
+                    color = if (moodState.annoyance > 0) pu.danger else pu.accentText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    moodState.lastCue,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    color = pu.textSub,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InstrumentPill("START LIVE", true) { liveOpen = true }
+                    InstrumentPill("OPEN CHAT", false) { onOpenChat() }
+                    if (moodState.annoyance > 0) {
+                        InstrumentPill("MANAO", false) {
+                            EmotionEngine.processBossMessage("sorry hope maaf kar do maan jao")
+                            Toast.makeText(context, "HOPE mood updated", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
         }
 
-        // 3. Quick Direct Command Bar (Executes silently or routes straight to Chat!)
+        // 3. Direct Command Input (executes or routes cleanly to Chat)
         Row(
             Modifier
-                .widthIn(max = 780.dp)
+                .widthIn(max = 820.dp)
                 .fillMaxWidth()
-                .liquidGlass(shape = RoundedCornerShape(24.dp), cornerRadius = 24.dp, elevated = true)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .liquidGlass(shape = panelShape, cornerRadius = corner, elevated = false)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OutlinedTextField(
                 value = quickCmd,
                 onValueChange = { quickCmd = it.take(500) },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                placeholder = { Text("Command HOPE directly, Boss… (Hindi / Hinglish / EN)", fontSize = 13.5.sp) },
+                placeholder = { Text("Command HOPE (Hindi / Hinglish / English)", fontSize = 14.sp) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(
                     onSend = {
@@ -300,175 +351,150 @@ fun HopeHudScreen(
                     }
                 },
                 enabled = quickCmd.isNotBlank(),
+                tint = pu.accent,
             )
         }
 
-        // 4. REAL Live Emotion & Bond Card (reacts live to rude/apology/tired/happy!)
-        if (uiCfg.showMoodCard) {
+        // 4. F3 Proactive Suggestions Tray (Suggest-Only — only shown when opt-in sources produce real items)
+        if (proactiveSuggestions.isNotEmpty()) {
             Column(
                 Modifier
-                    .widthIn(max = 780.dp)
+                    .widthIn(max = 820.dp)
                     .fillMaxWidth()
-                    .liquidGlass(shape = cardShape, cornerRadius = corner, elevated = false)
-                    .hudCorners(length = 8.dp)
+                    .liquidGlass(shape = panelShape, cornerRadius = corner, elevated = false)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("EMOTION CORE // ${moodState.hopeMood.hudLabel}", fontFamily = PuMono, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, color = pu.text)
-                    Text("BOSS: ${moodState.bossMood.label}", fontFamily = PuMono, fontSize = 10.sp, color = pu.textSub)
-                }
-                // Real Bond Gauge Bar (monochrome)
-                val dark = pu.dark
-                Canvas(Modifier.fillMaxWidth().height(7.dp).clip(CircleShape)) {
-                    val track = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f)
-                    val fill = if (dark) Color.White else Color.Black
-                    drawRect(track)
-                    drawRect(fill, size = Size(size.width * (moodState.bondScore / 100f), size.height))
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        moodState.lastCue,
-                        Modifier.weight(1f),
-                        fontSize = 12.sp,
-                        color = pu.textSub,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (moodState.annoyance > 0) {
-                        val sootheSrc = remember { MutableInteractionSource() }
-                        Text(
-                            "MANAO",
-                            Modifier
-                                .liquidPress(sootheSrc, cornerRadius = 14.dp)
-                                .clip(CircleShape)
-                                .background(pu.primary)
-                                .clickable(sootheSrc, LocalIndication.current, role = Role.Button) {
-                                    EmotionEngine.processBossMessage("sorry hope maaf kar do maan jao")
-                                    Toast.makeText(context, "HOPE: Hmm... check mood now, Boss.", Toast.LENGTH_SHORT).show()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            fontFamily = PuMono,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = pu.onPrimary,
-                        )
+                Text("PROACTIVE SUGGESTIONS", fontFamily = PuMono, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp, color = pu.accentText)
+                for (s in proactiveSuggestions) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(pu.sunken)
+                            .border(1.dp, pu.accentBorder, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(s.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = pu.text)
+                        Text(s.detail, fontSize = 12.5.sp, color = pu.text2)
+                        Text(s.whyAmISeeingThis, fontFamily = PuMono, fontSize = 10.sp, color = pu.accentText)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InstrumentPill("ASK HOPE", true) {
+                                ProactiveEngine.dismiss(s.id)
+                                onSendToChat(s.suggestedPrompt)
+                            }
+                            InstrumentPill("DISMISS", false) { ProactiveEngine.dismiss(s.id) }
+                        }
                     }
                 }
             }
         }
 
-        // 5. TWO REAL WORKING SCI-FI LIVE GRAPHS (Hardware Telemetry + Step Latency)
+        // 5. Real Hardware & Performance Telemetry Graphs (Zero Fake Data)
         if (uiCfg.showGraphs) {
             Row(
-                Modifier.widthIn(max = 780.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.widthIn(max = 820.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Graph A: Real Live RAM & Hardware Graph
                 Column(
                     Modifier
                         .weight(1f)
-                        .liquidGlass(shape = cardShape, cornerRadius = corner, elevated = false)
-                        .hudCorners(length = 7.dp)
-                        .clickable { showResult("HOPE // HARDWARE DIAGNOSTICS", DirectActionEngine.formatDiagnostics(context)) }
-                        .padding(12.dp),
+                        .liquidGlass(shape = panelShape, cornerRadius = corner, elevated = false, tilt = tilt)
+                        .clickable { showResult("SYSTEM DIAGNOSTICS", DirectActionEngine.formatDiagnostics(context)) }
+                        .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("RAM TELEMETRY", fontFamily = PuMono, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp, color = pu.textSub)
-                    Text("${telemetry.ramUsedPct}% · ${String.format(Locale.US, "%.1f", telemetry.batteryTempC)}°C", fontFamily = PuMono, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = pu.text)
-                    MonochromeLineGraph(
+                    Text("MEMORY LOAD", fontFamily = PuMono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = pu.textSub)
+                    Text("${telemetry.ramUsedPct}% · ${String.format(Locale.US, "%.1f", telemetry.batteryTempC)}°C", fontFamily = PuMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = pu.text)
+                    InstrumentLineGraph(
                         values = ramHistory.toList(),
                         maxValue = 100f,
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        signal = pu.accent,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                     )
-                    Text("FREE ${String.format(Locale.US, "%.1f", telemetry.storageFreeGb)}GB", fontFamily = PuMono, fontSize = 9.5.sp, color = pu.textSub)
+                    Text("${String.format(Locale.US, "%.1f", telemetry.storageFreeGb)} GB free", fontFamily = PuMono, fontSize = 10.sp, color = pu.textSub)
                 }
 
-                // Graph B: Real Recorded Step Latency Bar Graph
                 Column(
                     Modifier
                         .weight(1f)
-                        .liquidGlass(shape = cardShape, cornerRadius = corner, elevated = false)
-                        .hudCorners(length = 7.dp)
-                        .clickable { brainOpen = true }
-                        .padding(12.dp),
+                        .liquidGlass(shape = panelShape, cornerRadius = corner, elevated = false, tilt = tilt)
+                        .clickable { timelineOpen = true }
+                        .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("SPEED GRAPH", fontFamily = PuMono, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp, color = pu.textSub)
-                    Text(if (avgLatency > 0) "${avgLatency}ms avg" else "READY · 0ms", fontFamily = PuMono, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = pu.text)
-                    MonochromeBarGraph(
+                    Text("STEP LATENCY", fontFamily = PuMono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = pu.textSub)
+                    Text(if (avgLatency > 0) "${avgLatency} ms avg" else "No runs yet", fontFamily = PuMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = pu.text)
+                    InstrumentBarGraph(
                         values = latencyHistory.map { it.toFloat() },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        signal = pu.accent,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                     )
-                    Text("${latencyHistory.size} REAL STEPS", fontFamily = PuMono, fontSize = 9.5.sp, color = pu.textSub)
+                    Text("${taskEntries.size} logged steps", fontFamily = PuMono, fontSize = 10.sp, color = pu.textSub)
                 }
             }
         }
 
-        // 6. Productive Silent Direct-Action Matrix (Zero Unnecessary App Opening!)
+        // 6. Core Instrument Modules (Structured Left-Aligned Grid — Every Button Real & Connected)
         Column(
-            Modifier.widthIn(max = 780.dp).fillMaxWidth(),
+            Modifier.widthIn(max = 820.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Text("INSTRUMENTS", fontFamily = PuMono, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = pu.textSub)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HudActionTile(PuIcons.Mic, "VOICE CORE", "HOPE Live", "Full autonomous", corner, true, Modifier.weight(1f)) { liveOpen = true }
-                HudActionTile(PuIcons.Spark, "SELF-BUILD", "Feature Forge", "${customFeatures.size} live modules", corner, false, Modifier.weight(1f)) { forgeOpen = true }
+                InstrumentModuleCard(PuIcons.Person, "MEMORY (F4)", "3D Constellation", "$folderCount folders · $memCount facts", corner, tilt, Modifier.weight(1f)) { vaultOpen = true }
+                InstrumentModuleCard(PuIcons.Chart, "TASK LOG (F1)", "3D Timeline", "${taskEntries.size} verified steps", corner, tilt, Modifier.weight(1f)) { timelineOpen = true }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HudActionTile(PuIcons.Person, "VAULT", "Memory Folders", "${HopeMemoryStore.listFolders().size} people · ${HopeMemoryStore.compactCount()}", corner, false, Modifier.weight(1f)) { vaultOpen = true }
-                HudActionTile(PuIcons.Lock, "VOICE AUTH", "Voice Lock", if (voiceLocked && voiceEnrolled) "BOSS LOCKED" else "Tap to enroll", corner, false, Modifier.weight(1f)) { voiceLockOpen = true }
+                InstrumentModuleCard(PuIcons.Clock, "TEACH (F2)", "Workflows", "$workflowCount saved routines", corner, tilt, Modifier.weight(1f)) { workflowsOpen = true }
+                InstrumentModuleCard(PuIcons.Bell, "PROACTIVE (F3)", "Suggestions", "${ProactiveEngine.enabledSourceCount()}/4 sources on", corner, tilt, Modifier.weight(1f)) { proactiveOpen = true }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HudActionTile(PuIcons.Lines, "DIRECT WEB", "Web Intel", "No browser needed", corner, false, Modifier.weight(1f)) { webIntelOpen = true }
-                HudActionTile(PuIcons.Chart, "BRAIN & LOG", "Flows & Speed", AdaptiveBrain.badgeText(), corner, false, Modifier.weight(1f)) { brainOpen = true }
+                InstrumentModuleCard(PuIcons.Lock, "VOICE AUTH", "Speaker Lock", if (voiceLocked && voiceEnrolled) "Boss-only active" else "Not armed", corner, tilt, Modifier.weight(1f)) { voiceLockOpen = true }
+                InstrumentModuleCard(PuIcons.Bolt, "FORGE", "UI & Modules", "${customFeatures.size} custom modules", corner, tilt, Modifier.weight(1f)) { forgeOpen = true }
             }
         }
 
-        // 7. Silent Background Media & Briefing Strip (NO app opened!)
+        // 7. Silent Direct Media & Web Intel Strip (Zero Unnecessary App Opening)
         Row(
             Modifier
-                .widthIn(max = 780.dp)
+                .widthIn(max = 820.dp)
                 .fillMaxWidth()
-                .liquidGlass(shape = cardShape, cornerRadius = corner, elevated = false)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .liquidGlass(shape = panelShape, cornerRadius = corner, elevated = false)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            SilentMiniPill("PREV") { Toast.makeText(context, DirectActionEngine.sendBackgroundMediaKey(context, "previous"), Toast.LENGTH_SHORT).show() }
-            SilentMiniPill("PLAY/PAUSE") { Toast.makeText(context, DirectActionEngine.sendBackgroundMediaKey(context, "play_pause"), Toast.LENGTH_SHORT).show() }
-            SilentMiniPill("NEXT") { Toast.makeText(context, DirectActionEngine.sendBackgroundMediaKey(context, "next"), Toast.LENGTH_SHORT).show() }
-            SilentMiniPill("BRIEFING") {
+            InstrumentPill("PREV", false) { Toast.makeText(context, DirectActionEngine.sendBackgroundMediaKey(context, "previous"), Toast.LENGTH_SHORT).show() }
+            InstrumentPill("PLAY/PAUSE", false) { Toast.makeText(context, DirectActionEngine.sendBackgroundMediaKey(context, "play_pause"), Toast.LENGTH_SHORT).show() }
+            InstrumentPill("NEXT", false) { Toast.makeText(context, DirectActionEngine.sendBackgroundMediaKey(context, "next"), Toast.LENGTH_SHORT).show() }
+            InstrumentPill("WEB INTEL", false) { webIntelOpen = true }
+            InstrumentPill("BRIEFING", true) {
                 scope.launch {
-                    showResult("HOPE // BRIEFING", "Loading live briefing…")
+                    showResult("BRIEFING", "Scanning telemetry and local intel…")
                     directResultBody = DirectActionEngine.buildBriefing(context, AppGraph.http)
                 }
             }
         }
 
-        // 8. Dynamic Custom Features Built by HOPE (Feature Forge Modules!)
+        // 8. Forged Custom Modules (Built live by Boss or HOPE)
         if (customFeatures.isNotEmpty()) {
             Column(
-                Modifier.widthIn(max = 780.dp).fillMaxWidth(),
+                Modifier.widthIn(max = 820.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    "FORGED CUSTOM MODULES (${customFeatures.size}) — TAP TO RUN",
-                    fontFamily = PuMono,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp,
-                    color = pu.textSub,
-                )
+                Text("CUSTOM MODULES (${customFeatures.size})", fontFamily = PuMono, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = pu.textSub)
                 for (pair in customFeatures.chunked(2)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         for (feat in pair) {
-                            HudActionTile(
+                            InstrumentModuleCard(
                                 icon = PuIcons.Bolt,
                                 kicker = feat.actionType,
                                 title = feat.name,
                                 subtitle = feat.subtitle,
                                 corner = corner,
-                                highlight = false,
+                                tilt = tilt,
                                 modifier = Modifier.weight(1f),
                                 onClick = { executeCustomFeature(feat) },
                             )
@@ -482,24 +508,26 @@ fun HopeHudScreen(
         if (setup.any) {
             Row(
                 Modifier
-                    .widthIn(max = 780.dp)
+                    .widthIn(max = 820.dp)
                     .fillMaxWidth()
-                    .liquidGlass(shape = cardShape, cornerRadius = corner, elevated = false)
+                    .liquidGlass(shape = panelShape, cornerRadius = corner, elevated = false)
                     .padding(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (setup.account) PuButton("Connect AI Key", onOpenSettings, Modifier.weight(1f), height = 44.dp, fontSize = 13)
+                if (setup.account) PuButton("Connect Account", onOpenSettings, Modifier.weight(1f), height = 44.dp, fontSize = 13)
                 if (setup.accessibility) PuButton("Enable Accessibility", onSetupAccessibility, Modifier.weight(1f), height = 44.dp, fontSize = 13)
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
     }
 
     if (liveOpen) LiveDialog { liveOpen = false }
     if (vaultOpen) MemoryVaultDialog { vaultOpen = false }
+    if (timelineOpen) TaskLogTimelineDialog { timelineOpen = false }
+    if (proactiveOpen) ProactiveSettingsDialog { proactiveOpen = false }
     if (voiceLockOpen) VoiceLockDialog { voiceLockOpen = false }
-    if (brainOpen) BrainWorkflowsDialog { brainOpen = false }
+    if (workflowsOpen) BrainWorkflowsDialog { workflowsOpen = false }
     if (forgeOpen) FeatureForgeDialog { forgeOpen = false }
     if (webIntelOpen) WebIntelCalcDialog { webIntelOpen = false }
     directResultTitle?.let { title ->
@@ -508,17 +536,17 @@ fun HopeHudScreen(
                 Modifier
                     .widthIn(max = 500.dp)
                     .fillMaxWidth()
-                    .liquidGlass(shape = RoundedCornerShape(24.dp), cornerRadius = 24.dp, elevated = true)
-                    .hudCorners()
-                    .padding(20.dp),
+                    .liquidGlass(shape = RoundedCornerShape(18.dp), cornerRadius = 18.dp, elevated = true)
+                    .hudCorners(amber = true)
+                    .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(title, fontFamily = PuMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = pu.text)
+                Text(title, fontFamily = PuMono, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = pu.text)
                 Text(
                     directResultBody,
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(pu.sunken)
                         .heightIn(min = 90.dp, max = 300.dp)
                         .verticalScroll(rememberScrollState())
@@ -535,19 +563,15 @@ fun HopeHudScreen(
 }
 
 @Composable
-private fun MonochromeLineGraph(values: List<Float>, maxValue: Float, modifier: Modifier = Modifier) {
-    val dark = pu.dark
+private fun InstrumentLineGraph(values: List<Float>, maxValue: Float, signal: Color, modifier: Modifier = Modifier) {
+    val gridInk = pu.line
     Canvas(modifier) {
-        val gridInk = (if (dark) Color.White else Color.Black).copy(alpha = 0.10f)
-        val lineInk = if (dark) Color.White else Color.Black
-        // Subtle horizontal HUD gridlines
         for (i in 0..2) {
             val y = size.height * (i / 2f)
             drawLine(gridInk, Offset(0f, y), Offset(size.width, y), 1f)
         }
         if (values.size < 2) {
-            val y = size.height * 0.5f
-            drawLine(lineInk.copy(alpha = 0.45f), Offset(0f, y), Offset(size.width, y), 2f)
+            drawLine(signal.copy(alpha = 0.5f), Offset(0f, size.height * 0.5f), Offset(size.width, size.height * 0.5f), 2f)
             return@Canvas
         }
         val path = Path()
@@ -568,33 +592,28 @@ private fun MonochromeLineGraph(values: List<Float>, maxValue: Float, modifier: 
         }
         fillPath.lineTo(size.width, size.height)
         fillPath.close()
-        drawPath(
-            fillPath,
-            brush = Brush.verticalGradient(listOf(lineInk.copy(alpha = 0.22f), Color.Transparent)),
-        )
-        drawPath(path, color = lineInk, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(fillPath, brush = Brush.verticalGradient(listOf(signal.copy(alpha = 0.24f), Color.Transparent)))
+        drawPath(path, color = signal, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
     }
 }
 
 @Composable
-private fun MonochromeBarGraph(values: List<Float>, modifier: Modifier = Modifier) {
-    val dark = pu.dark
+private fun InstrumentBarGraph(values: List<Float>, signal: Color, modifier: Modifier = Modifier) {
+    val gridInk = pu.line
     Canvas(modifier) {
-        val gridInk = (if (dark) Color.White else Color.Black).copy(alpha = 0.10f)
-        val barInk = if (dark) Color.White else Color.Black
         drawLine(gridInk, Offset(0f, size.height - 1f), Offset(size.width, size.height - 1f), 1f)
         if (values.isEmpty()) {
-            drawLine(barInk.copy(alpha = 0.25f), Offset(0f, size.height * 0.7f), Offset(size.width, size.height * 0.7f), 1.5f)
+            drawLine(gridInk, Offset(0f, size.height * 0.65f), Offset(size.width, size.height * 0.65f), 1.5f)
             return@Canvas
         }
         val peak = (values.maxOrNull() ?: 1000f).coerceAtLeast(100f)
         val slot = size.width / values.size.coerceAtLeast(1)
-        val barW = (slot * 0.62f).coerceAtLeast(3f)
+        val barW = (slot * 0.58f).coerceAtLeast(3f)
         values.forEachIndexed { i, v ->
             val h = ((v / peak).coerceIn(0.08f, 1f)) * (size.height - 4f)
             val x = i * slot + (slot - barW) / 2f
             drawRect(
-                color = barInk.copy(alpha = if (i == values.lastIndex) 0.95f else 0.52f),
+                color = if (i == values.lastIndex) signal else signal.copy(alpha = 0.45f),
                 topLeft = Offset(x, size.height - h),
                 size = Size(barW, h),
             )
@@ -603,13 +622,13 @@ private fun MonochromeBarGraph(values: List<Float>, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun HudActionTile(
+private fun InstrumentModuleCard(
     icon: ImageVector,
     kicker: String,
     title: String,
     subtitle: String,
-    corner: androidx.compose.ui.unit.Dp,
-    highlight: Boolean,
+    corner: Dp,
+    tilt: DeviceTilt,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -617,44 +636,40 @@ private fun HudActionTile(
     val shape = RoundedCornerShape(corner)
     Column(
         modifier
-            .liquidPress(src, intensity = 1.15f, cornerRadius = corner)
-            .liquidGlass(shape = shape, cornerRadius = corner, elevated = highlight)
-            .hudCorners(length = 7.dp, strokeWidth = 1.dp)
-            .then(if (highlight) Modifier.sciFiSweep(durationMs = 3600) else Modifier)
+            .liquidPress(src, intensity = 1.0f, cornerRadius = corner)
+            .liquidGlass(shape = shape, cornerRadius = corner, elevated = false, tilt = tilt)
             .clickable(src, LocalIndication.current, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, null, tint = pu.text, modifier = Modifier.size(15.dp))
-            Text(kicker, fontFamily = PuMono, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp, color = pu.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(icon, null, tint = pu.accent, modifier = Modifier.size(15.dp))
+            Text(kicker, fontFamily = PuMono, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = pu.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = pu.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = pu.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(subtitle, fontFamily = PuMono, fontSize = 10.sp, color = pu.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun SilentMiniPill(label: String, onClick: () -> Unit) {
+private fun InstrumentPill(label: String, highlighted: Boolean, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
+    val bg = if (highlighted) pu.accent else pu.sunken
+    val fg = if (highlighted) pu.onAccent else pu.text
     Box(
         Modifier
-            .liquidPress(src, intensity = 1.1f, cornerRadius = 16.dp)
-            .clip(CircleShape)
-            .background(pu.sunken)
-            .border(1.dp, pu.line, CircleShape)
+            .liquidPress(src, intensity = 0.9f, cornerRadius = 10.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .border(1.dp, if (highlighted) pu.accent else pu.line, RoundedCornerShape(10.dp))
             .clickable(src, LocalIndication.current, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, fontFamily = PuMono, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = pu.text)
+        Text(label, fontFamily = PuMono, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp, color = fg, maxLines = 1)
     }
 }
 
-/**
- * Interactive Self-Modification & Feature Forge Dialog:
- * Boss can live-tune HOPE's UI (corners, orb size, grid, graphs, callsign) OR build/delete custom features!
- */
 @Composable
 fun FeatureForgeDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -669,56 +684,46 @@ fun FeatureForgeDialog(onDismiss: () -> Unit) {
             Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .liquidGlass(shape = RoundedCornerShape(26.dp), cornerRadius = 26.dp, elevated = true)
-                .hudCorners()
+                .liquidGlass(shape = RoundedCornerShape(18.dp), cornerRadius = 18.dp, elevated = true)
+                .hudCorners(amber = true)
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("HOPE // FEATURE FORGE", fontFamily = PuMono, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp, color = pu.text)
-                    Text("Live UI Self-Mod & Custom Feature Builder", fontFamily = PuMono, fontSize = 10.sp, color = pu.textSub)
+                    Text("FEATURE FORGE", fontFamily = PuMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = pu.text)
+                    Text("Live UI controls & custom working modules", fontFamily = PuMono, fontSize = 10.sp, color = pu.textSub)
                 }
                 IconBtn(PuIcons.Close, "Close", onDismiss)
             }
 
-            // Live UI Controls (0ms instant update)
-            Text("LIVE UI SELF-MODIFICATION", fontFamily = PuMono, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = pu.textSub)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SilentMiniPill("SHARP") { FeatureForge.updateUiSetting("corners", "sharp") }
-                SilentMiniPill("SLEEK") { FeatureForge.updateUiSetting("corners", "sleek") }
-                SilentMiniPill("ROUND") { FeatureForge.updateUiSetting("corners", "round") }
-                SilentMiniPill(if (uiCfg.showGraphs) "GRAPHS:ON" else "GRAPHS:OFF") {
+                InstrumentPill("SHARP", uiCfg.cornerRadiusDp <= 12) { FeatureForge.updateUiSetting("corners", "sharp") }
+                InstrumentPill("SLEEK", uiCfg.cornerRadiusDp in 13..20) { FeatureForge.updateUiSetting("corners", "sleek") }
+                InstrumentPill(if (uiCfg.showGraphs) "GRAPHS ON" else "GRAPHS OFF", uiCfg.showGraphs) {
                     FeatureForge.updateUiSetting("graphs", (!uiCfg.showGraphs).toString())
                 }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SilentMiniPill(if (uiCfg.showGrid) "GRID:ON" else "GRID:OFF") {
+                InstrumentPill(if (uiCfg.showGrid) "GRID ON" else "GRID OFF", uiCfg.showGrid) {
                     FeatureForge.updateUiSetting("grid", (!uiCfg.showGrid).toString())
                 }
-                SilentMiniPill("ORB-") { FeatureForge.updateUiSetting("orb_scale", (uiCfg.orbScale - 0.1f).toString()) }
-                SilentMiniPill("ORB+") { FeatureForge.updateUiSetting("orb_scale", (uiCfg.orbScale + 0.1f).toString()) }
-                SilentMiniPill("RESET") { FeatureForge.updateUiSetting("reset", "1") }
             }
 
-            // Create New Custom Feature
-            Text("FORGE NEW WORKING FEATURE", fontFamily = PuMono, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = pu.textSub)
-            OutlinedTextField(name, { name = it.take(28) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Feature Name (e.g. CLAT News, Gym Beats)") })
+            OutlinedTextField(name, { name = it.take(28) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Module Name") })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (t in listOf("WEB_SEARCH", "PLAY_MUSIC", "FOCUS", "OPEN_APP")) {
-                    SilentMiniPill(if (actionType == t) "● $t" else t) { actionType = t }
+                    InstrumentPill(t, actionType == t) { actionType = t }
                 }
             }
             OutlinedTextField(payload, { payload = it.take(200) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Query / Song / App / Volume %") })
             PuButton(
-                "Build & Mount on HUD",
+                "Create Module",
                 onClick = {
                     val created = FeatureForge.createFeature(name, "$actionType · $payload", actionType, payload)
                     if (created != null) {
                         name = ""
                         payload = ""
-                        Toast.makeText(context, "Mounted '${created.name}' on HOPE HUD!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Mounted '${created.name}'", Toast.LENGTH_SHORT).show()
                     }
                 },
                 Modifier.fillMaxWidth(),
@@ -727,23 +732,20 @@ fun FeatureForgeDialog(onDismiss: () -> Unit) {
                 fontSize = 13,
             )
 
-            if (features.isNotEmpty()) {
-                Text("ACTIVE FORGED MODULES (TAP TRASH TO REMOVE)", fontFamily = PuMono, fontSize = 10.sp, color = pu.textSub)
-                for (f in features) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(pu.sunken)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(f.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = pu.text)
-                            Text("${f.actionType}: ${f.payload}", fontFamily = PuMono, fontSize = 10.5.sp, color = pu.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        IconBtn(PuIcons.Trash, "Remove", { FeatureForge.deleteFeature(f.id) }, tint = pu.textSub, iconSize = 18.dp)
+            for (f in features) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(pu.sunken)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(f.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = pu.text)
+                        Text("${f.actionType}: ${f.payload}", fontFamily = PuMono, fontSize = 10.sp, color = pu.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    IconBtn(PuIcons.Trash, "Remove", { FeatureForge.deleteFeature(f.id) }, tint = pu.textSub, iconSize = 18.dp)
                 }
             }
             PuButton("Done", onDismiss, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, height = 44.dp, fontSize = 14)
@@ -751,12 +753,11 @@ fun FeatureForgeDialog(onDismiss: () -> Unit) {
     }
 }
 
-/** Silent Web Search & Instant Calculator Dialog (Zero Chrome or Calculator Opening!) */
 @Composable
 fun WebIntelCalcDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
-    var output by remember { mutableStateOf("Type any question, topic, or math formula (e.g. 'sqrt(144)*25' or 'Supreme Court of India'). Runs silently without opening Chrome.") }
+    var output by remember { mutableStateOf("Enter a search query or math formula (e.g. 'sqrt(144)*25'). Runs silently without opening Chrome.") }
     var busy by remember { mutableStateOf(false) }
 
     fun runQuery() {
@@ -778,13 +779,13 @@ fun WebIntelCalcDialog(onDismiss: () -> Unit) {
             Modifier
                 .widthIn(max = 500.dp)
                 .fillMaxWidth()
-                .liquidGlass(shape = RoundedCornerShape(26.dp), cornerRadius = 26.dp, elevated = true)
-                .hudCorners()
-                .padding(20.dp),
+                .liquidGlass(shape = RoundedCornerShape(18.dp), cornerRadius = 18.dp, elevated = true)
+                .hudCorners(amber = true)
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("HOPE // DIRECT WEB & CALC", Modifier.weight(1f), fontFamily = PuMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = pu.text)
+                Text("DIRECT WEB & CALC", Modifier.weight(1f), fontFamily = PuMono, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = pu.text)
                 IconBtn(PuIcons.Close, "Close", onDismiss)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -797,13 +798,13 @@ fun WebIntelCalcDialog(onDismiss: () -> Unit) {
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { runQuery() }),
                 )
-                IconBtn(PuIcons.Send, "Run", { runQuery() }, enabled = query.isNotBlank() && !busy)
+                IconBtn(PuIcons.Send, "Run", { runQuery() }, enabled = query.isNotBlank() && !busy, tint = pu.accent)
             }
             Text(
-                if (busy) "Fetching silently…" else output,
+                if (busy) "Querying silently…" else output,
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(pu.sunken)
                     .heightIn(min = 120.dp, max = 280.dp)
                     .verticalScroll(rememberScrollState())

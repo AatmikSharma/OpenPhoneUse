@@ -51,7 +51,10 @@ import com.phoneuse.ui.chat.DeleteDialog
 import com.phoneuse.ui.chat.MemoryVaultDialog
 import com.phoneuse.agent.FeatureForge
 import com.phoneuse.ui.chat.FeatureForgeDialog
+import com.phoneuse.ui.chat.ProactiveSettingsDialog
+import com.phoneuse.ui.chat.TaskLogTimelineDialog
 import com.phoneuse.ui.chat.VoiceLockDialog
+import com.phoneuse.ui.glass.GraphicsSettings
 import com.phoneuse.ui.theme.BodyText
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.PuButton
@@ -227,6 +230,9 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
     var vaultOpen by remember { mutableStateOf(false) }
     var voiceLockOpen by remember { mutableStateOf(false) }
     var forgeOpen by remember { mutableStateOf(false) }
+    var timelineOpen by remember { mutableStateOf(false) }
+    var proactiveOpen by remember { mutableStateOf(false) }
+    val gfxState by GraphicsSettings.state.collectAsState()
     val brainBadge = remember(brainVersion, memVersion) { AdaptiveBrain.badgeText() }
     val voiceBadge = remember(voiceLocked, voiceEnrolled) { VoiceAuthEngine.statusBadge() }
     SettingsPage(tr("Advanced", "고급"), onBack, modifier) {
@@ -238,14 +244,22 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
             }
             NavRow(
                 PuIcons.Chart,
-                tr("Step latency profiler", "단계 지연 프로파일러"),
+                tr("3D Task Log & Latency", "3D 작업 로그 및 속도"),
                 profilerBadge,
-                onClick = { profilerOpen = true },
-                sub = tr("Measure ms/step, settle, read & screen size (Before/After)", "단계별 시간, 대기, 화면 읽기 크기를 측정해요"),
+                onClick = { timelineOpen = true },
+                sub = tr("3D timeline of real executed steps and ms/step metrics", "실행된 단계 타임라인 및 지연 측정"),
                 mono = true,
             )
             NavRow(
-                PuIcons.Spark,
+                PuIcons.Bell,
+                tr("Proactive Help (F3)", "능동 제안 설정"),
+                "opt-in",
+                onClick = { proactiveOpen = true },
+                sub = tr("Per-source toggles, quiet hours & daily suggestion cap", "소스별 토글, 방해 금지 시간, 일일 제한"),
+                mono = true,
+            )
+            NavRow(
+                PuIcons.Clock,
                 tr("HOPE Adaptive Brain", "HOPE 적응형 학습"),
                 brainBadge,
                 onClick = { brainOpen = true },
@@ -279,6 +293,22 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
             NavRow(PuIcons.Gear, tr("App info in Android settings", "Android 앱 정보"), null, onClick = { Permissions.openAppDetails(context) },
                 sub = tr("Storage, battery use, force stop", "저장공간, 배터리 사용량, 강제 종료"))
         }
+        Section(tr("Display & Power", "그래픽 및 절전"))
+        Group {
+            SwitchRow(
+                PuIcons.Bolt,
+                tr("Low-power 3D mode", "저전력 3D 모드"),
+                tr("Lower 3D orb refresh rate and disable tilt sensor polling to save battery.", "3D 주사율을 낮추고 기울기 센서를 꺼서 배터리를 아껴요."),
+                gfxState.lowPowerMode,
+                first = true,
+            ) { GraphicsSettings.setLowPowerMode(it) }
+            SwitchRow(
+                PuIcons.Shield,
+                tr("Reduced motion", "모션 줄이기"),
+                tr("Freeze orbital rotation and tilt perspective while keeping state indicators clear.", "회전 및 기울기 모션을 멈추고 상태 표시만 유지해요."),
+                gfxState.reducedMotion,
+            ) { GraphicsSettings.setReducedMotion(it) }
+        }
         Section(tr("Live & Voice", "라이브 및 음성"))
         Group {
             SwitchRow(PuIcons.Mic, tr("HOPE Live label in top bar", "상단 바에 HOPE Live 표시"),
@@ -291,6 +321,8 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
     if (vaultOpen) MemoryVaultDialog { vaultOpen = false }
     if (voiceLockOpen) VoiceLockDialog { voiceLockOpen = false }
     if (forgeOpen) FeatureForgeDialog { forgeOpen = false }
+    if (timelineOpen) TaskLogTimelineDialog { timelineOpen = false }
+    if (proactiveOpen) ProactiveSettingsDialog { proactiveOpen = false }
 }
 
 @Composable

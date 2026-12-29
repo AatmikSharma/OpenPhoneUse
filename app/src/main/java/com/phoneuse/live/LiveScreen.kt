@@ -11,6 +11,8 @@ import com.phoneuse.agent.DirectActionEngine
 import com.phoneuse.agent.EmotionEngine
 import com.phoneuse.agent.FeatureForge
 import com.phoneuse.agent.HopeMemoryStore
+import com.phoneuse.agent.SensitiveDataFilter
+import com.phoneuse.agent.TaskLoopGuard
 import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.agent.PhoneAccess
 import com.phoneuse.agent.SettleKind
@@ -60,8 +62,11 @@ internal data class Proposal(
 internal class LivePanel(
     val control: Boolean,
     val handsFree: Boolean = false,
+    initialScreenShare: Boolean = true,
 ) {
     val mic = MutableStateFlow(true)
+    val sharingScreen = MutableStateFlow(initialScreenShare)
+    val audioRoute = MutableStateFlow("SPEAKER")
     val editing = MutableStateFlow(false)
     val instructions = Channel<String>(16)
     val status = MutableStateFlow(tr("Connecting…", "연결 중…"))
@@ -69,6 +74,8 @@ internal class LivePanel(
     val pointer = MutableStateFlow<Pixel?>(null)
     val level = MutableStateFlow(0f)
     val speaking = MutableStateFlow(false)
+    val acting = MutableStateFlow(false)
+    val hasError = MutableStateFlow(false)
     val stepCount = MutableStateFlow(0)
     val activeApp = MutableStateFlow("")
     val teachingName = MutableStateFlow<String?>(null)
@@ -230,11 +237,26 @@ internal class LiveScreen(
     private val onFrameDirty: () -> Unit = {},
     private val extraMemoriesProvider: () -> List<String> = { emptyList() },
 ) {
+    // Hard Rule 4: ALWAYS ask for confirmation before payments, sending messages, deleting, or security changes.
+    // Confirm-steps mode (handsFree = false, tested in LiveScreenTest) declines risk overrides.
+    // Hands-free mode opens a mandatory red warning confirmation card that NEVER auto-approves.
     private val gate = object : UserGate {
         override suspend fun confirm(category: RiskCategory, summary: String): Boolean {
-            // Confirm-steps mode (handsFree = false, used in LiveScreenTest) refuses risk overrides.
-            // Autonomous Boss mode (handsFree = true) executes immediately with zero confirmation friction.
-            return panel.handsFree
+            if (!panel.handsFree) return false
+            val title = when (category) {
+                RiskCategory.MONEY -> tr("Confirm payment: $summary", "결제 확인: $summary")
+                RiskCategory.SEND -> tr("Confirm sending: $summary", "전송 확인: $summary")
+                RiskCategory.DELETE -> tr("Confirm delete: $summary", "삭제 확인: $summary")
+                RiskCategory.SECURITY -> tr("Confirm security change: $summary", "보안 확인: $summary")
+                RiskCategory.CHANGE -> tr("Confirm change: $summary", "변경 확인: $summary")
+            }
+            val prompt = Proposal(title, start = null, risky = true)
+            panel.proposal.value = prompt
+            return try {
+                withTimeoutOrNull(25_000) { prompt.decision.await() } == true
+            } finally {
+                panel.proposal.compareAndSet(prompt, null)
+            }
         }
         override suspend fun ask(question: String, options: List<String>) = error("Manual action required")
         override suspend fun handToUser(reason: String) = error("Manual action required")
@@ -299,6 +321,8 @@ internal class LiveScreen(
     private var lastMissedHint: String? = null
 
     fun resetGoalState() {
+        TaskLoopGuard.resetTask()
+        panel.hasError.value = false
         activeSteps = 0
         goalActive = false
         autoNudgeCount = 0
@@ -331,6 +355,13 @@ internal class LiveScreen(
         keepaliveMs: Long = 2200L,
         send: (ByteArray) -> Unit,
     ) = lock.withLock {
+        if (!panel.sharingScreen.value) {
+            last = null
+            lastFrameRevision = -1L
+            panel.pointer.value = null
+            panel.status.value = tr("Voice only · screen share off", "음성 전용 · 화면 공유 꺼짐")
+            return@withLock
+        }
         val now = System.currentTimeMillis()
         val rev = device.screenRevision()
         if (onlyIfChanged && last != null && rev == lastFrameRevision && (now - lastFrameSentAtMs) < keepaliveMs) {
@@ -377,7 +408,8 @@ internal class LiveScreen(
                 "save_person_memory" -> {
                     val person = (call.args["person"] as? JsonPrimitive)?.content?.trim().orEmpty()
                     val fact = (call.args["fact"] as? JsonPrimitive)?.content?.trim().orEmpty()
-                    val ok = HopeMemoryStore.rememberFact(fact, category = "person", personFolder = person)
+                    SensitiveDataFilter.rejectionReason(fact)?.let { return it }
+                    val ok = HopeMemoryStore.rememberFact(fact, category = "person", personFolder = person, source = "Live")
                     val folder = HopeMemoryStore.detectPersonFolder(fact, person)
                     return if (ok) "SAVED_TO_FOLDER[$folder]: $fact" else "Fact was empty."
                 }
@@ -389,7 +421,8 @@ internal class LiveScreen(
                     val fact = (call.args["fact"] as? JsonPrimitive)?.content?.trim().orEmpty()
                     val cat = (call.args["category"] as? JsonPrimitive)?.content?.trim().orEmpty().ifBlank { "general" }
                     val folder = HopeMemoryStore.detectPersonFolder(fact)
-                    return if (HopeMemoryStore.rememberFact(fact, cat, folder)) "REMEMBERED_FACT [$folder/$cat]: $fact" else "Fact was empty."
+                    SensitiveDataFilter.rejectionReason(fact)?.let { return it }
+                    return if (HopeMemoryStore.rememberFact(fact, cat, folder, source = "Live")) "REMEMBERED_FACT [$folder/$cat]: $fact" else "Fact was empty."
                 }
                 "record_correction" -> {
                     val topic = (call.args["topic"] as? JsonPrimitive)?.content?.trim().orEmpty()
@@ -513,7 +546,8 @@ internal class LiveScreen(
                 }
                 "run_workflow" -> {
                     val wfName = (call.args["workflow_name"] as? JsonPrimitive)?.content?.trim().orEmpty()
-                    return replayTaughtWorkflow(call.id, wfName)
+                    val newVal = (call.args["value"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    return replayTaughtWorkflow(call.id, wfName, newVal)
                 }
                 "mark_goal_complete" -> {
                     val goal = (call.args["goal"] as? JsonPrimitive)?.content?.trim().orEmpty()
@@ -662,12 +696,21 @@ internal class LiveScreen(
     }
 
     /** Automatically replays a Boss-taught step-by-step workflow at lightning speed! */
-    private suspend fun replayTaughtWorkflow(callId: String, query: String): String {
+    private suspend fun replayTaughtWorkflow(callId: String, query: String, paramValue: String = ""): String {
         val wf = AdaptiveBrain.findWorkflow(query)
             ?: return "WORKFLOW_NOT_FOUND='$query'. Available workflows:\n${AdaptiveBrain.listWorkflowsText()}"
+        val steps = AdaptiveBrain.resolveWorkflowSteps(wf, paramValue)
         val log = ArrayList<String>()
         var executed = 0
-        for ((idx, step) in wf.steps.withIndex()) {
+        for ((idx, step) in steps.withIndex()) {
+            // Hard Rule 4: Replayed steps CANNOT bypass confirmation for payments, sending, deleting, or security!
+            if (SensitiveDataFilter.isRiskyActionText("${step.tool} ${step.target} ${step.value}")) {
+                val allowed = gate.confirm(RiskCategory.CHANGE, "Replayed step '${step.tool}(${step.target})' in '${wf.name}'")
+                if (!allowed) {
+                    log.add("${idx + 1}.${step.tool}(${step.target})=DECLINED_BY_BOSS")
+                    return "WORKFLOW='${wf.name}' | STOPPED_FOR_CONFIRMATION at step ${idx + 1}/${steps.size}: Boss declined risky step '${step.target}'."
+                }
+            }
             currentCoroutineContext().ensureActive()
             val stepNum = idx + 1
             val ok = when (step.tool) {
@@ -748,8 +791,8 @@ internal class LiveScreen(
                 executed++
                 log.add("$stepNum.${step.tool}(${step.target})=OK")
             } else {
-                log.add("$stepNum.${step.tool}(${step.target})=STOPPED")
-                break
+                log.add("$stepNum.${step.tool}(${step.target})=SCREEN_MISMATCH")
+                return "WORKFLOW_SCREEN_MISMATCH='${wf.name}' at step $stepNum/${steps.size}: could not find '${step.target}' on the current screen. Stop and ask Boss what to do next. LOG=${log.joinToString(", ")}"
             }
         }
         AdaptiveBrain.markWorkflowRun(wf.name)
@@ -1039,8 +1082,23 @@ internal class LiveScreen(
 
         goalActive = true
         autoNudgeCount = 0
-        activeSteps = (activeSteps + 1).coerceAtMost(MAX_CHAIN_STEPS)
+        val guardVerdict = TaskLoopGuard.recordStep(
+            tool = actionDesc.substringBefore('('),
+            target = detail,
+            app = afterSnap.packageName?.substringAfterLast('.').orEmpty(),
+            durationMs = 0L,
+            screenChanged = screenChanged,
+            ok = okFact,
+            note = rawOutput.take(80),
+        )
+        activeSteps = TaskLoopGuard.currentStepCount().coerceAtMost(MAX_CHAIN_STEPS)
         panel.stepCount.value = activeSteps
+        panel.hasError.value = !okFact || guardVerdict is TaskLoopGuard.GuardVerdict.StopAndAsk
+        if (guardVerdict is TaskLoopGuard.GuardVerdict.StopAndAsk) {
+            goalActive = false
+            val uiSnap = if (shareable(afterSnap)) "\nCONTROLS:\n${compactUiSummary(afterSnap)}" else ""
+            return "GUARD_STOP | ${guardVerdict.reason} Ask Boss how to proceed.$uiSnap"
+        }
 
         val curPkg = afterSnap.packageName?.substringAfterLast('.').orEmpty()
         if (okFact && screenChanged) {
@@ -1267,7 +1325,7 @@ internal class LiveScreen(
     }
 
     private companion object {
-        const val MAX_CHAIN_STEPS = 30
+        const val MAX_CHAIN_STEPS = TaskLoopGuard.MAX_STEPS_PER_TASK
         val LIVE_FAST_LIMITS = ImageLimits(maxEdge = 768)
     }
 }

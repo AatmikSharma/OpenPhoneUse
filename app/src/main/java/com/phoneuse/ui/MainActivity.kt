@@ -764,7 +764,7 @@ private fun AppRoot(
         val barShown = tabs && onTab
         val covered = if (barShown) barHeight else 0.dp
         val navTabs = listOf(
-            PuTab(Screen.HUD, "HUD", PuIcons.Spark, PuIcons.Spark),
+            PuTab(Screen.HUD, "Core", PuIcons.Scan, PuIcons.Scan),
             PuTab(Screen.CHAT, tr("Chat", "채팅"), PuIcons.Chat, PuIcons.ChatFilled, badge = screen != Screen.CHAT && asking != null),
             PuTab(Screen.MEMORY, tr("Memory", "기억"), com.phoneuse.ui.memory.MemoryIcons.Outline, com.phoneuse.ui.memory.MemoryIcons.Filled),
             PuTab(Screen.SETTINGS, tr("Settings", "설정"), PuIcons.Gear, PuIcons.Gear),

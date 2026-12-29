@@ -199,7 +199,7 @@ fun HomeContent(
                     modifier = Modifier.weight(1f),
                 )
                 SciFiHudTile(
-                    icon = PuIcons.Spark,
+                    icon = PuIcons.Bolt,
                     kicker = "SELF-LEARNING",
                     title = "Brain & Flows",
                     subtitle = AdaptiveBrain.badgeText(),
@@ -222,7 +222,7 @@ fun HomeContent(
                     fontWeight = FontWeight.SemiBold,
                     color = pu.textSub,
                 )
-                if (setup.account) SetupRow(PuIcons.Spark, tr("Connect your AI account", "AI 계정 연결하기"), tr("API key or plan sign-in", "API 키 연결"), onSetupAccount)
+                if (setup.account) SetupRow(PuIcons.Bolt, tr("Connect your AI account", "AI 계정 연결하기"), tr("API key or plan sign-in", "API 키 연결"), onSetupAccount)
                 if (setup.account && setup.accessibility) PanelDivider(start = 68.dp)
                 if (setup.accessibility) SetupRow(PuIcons.Hand, tr("Enable HOPE Accessibility", "화면 조작 허용하기"), tr("Required for 100% device control", "접근성 서비스를 켜 주세요"), onSetupAccessibility)
                 Spacer(Modifier.height(6.dp))

@@ -101,9 +101,9 @@ import kotlinx.coroutines.delay
 
 /** The light around the screen while the agent works: the same in light and dark, over any app. */
 private val GlowColors = listOf(
-    Color(0xFFFFFFFF), Color(0xFFB8B8C0), Color(0xFFFFFFFF), Color(0xFF8E8E96), Color(0xFFFFFFFF),
+    Color(0xFFE89E28), Color(0xFFF2AE42), Color(0xFFE89E28), Color(0xFFC47D12), Color(0xFFE89E28),
 )
-private val GlowSoft = Color(0xFFDCDCE2)
+private val GlowSoft = Color(0xFFE89E28)
 
 private const val GLOW_STEPS = 24
 private const val CORNER_DP = 40f

@@ -14,11 +14,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import com.phoneuse.app.ThemeMode
 
-/** Design tokens for the light and dark themes. */
+/**
+ * HOPE Spacecraft Instrument Design Tokens:
+ * - Surfaces: machined near-black and graphite (dark) / anodized titanium-graphite (light).
+ * - ONE signal colour: Instrument Amber (#E59A24 / #F2A93B).
+ * - ONE warning colour: Signal Red (#E04A45).
+ * - Zero purple-blue gradients, zero neon clutter.
+ */
 @Immutable
 data class PuColors(
     val dark: Boolean,
@@ -29,26 +36,20 @@ data class PuColors(
     val inputBorder: Color,
     val text: Color,
     val textSub: Color,
-    /** Secondary body text (step lines, card bodies). */
     val text2: Color,
     val bubble: Color,
-    /** The user's own words in the conversation. */
     val userBubble: Color,
     val onUserBubble: Color,
-    /** What the agent says, on [bg]. */
     val agentBubble: Color,
-    /** Fill of primary buttons, send/stop and switches: the text colour. */
     val primary: Color,
     val onPrimary: Color,
-    /**
-     * Highlights (selected states, links, the agent's orb). The app is black and white: these are the text colour,
-     * the neutral grey fill and the input line, never a hue.
-     */
+    /** Signal colour: Instrument Amber. */
     val accent: Color,
     val onAccent: Color,
     val accentText: Color,
     val accentSoft: Color,
     val accentBorder: Color,
+    /** Warning colour: Signal Red. */
     val danger: Color,
     val dangerSoft: Color,
     val dangerBorder: Color,
@@ -60,7 +61,6 @@ data class PuColors(
     val secureBorder: Color,
     val success: Color,
     val successSoft: Color,
-    /** Sunken boxes inside cards (file lists, quoted content). */
     val sunken: Color,
     val chip: Color,
     val segmentBg: Color,
@@ -73,155 +73,149 @@ data class PuColors(
     val liveBg: Color,
     val liveBorder: Color,
     val liveText: Color,
-    /** Memory: used-memory chips, the "기억했어요" line. */
     val memory: Color,
     val memorySoft: Color,
     val memoryText: Color,
-    /** Background of a memory the app is not sure about ("맞나요?"). */
     val guessBg: Color,
-    /** The soft light behind the agent on the home and voice screens: cool above, warm below. */
     val skyTop: Color,
     val skyMid: Color,
 )
 
 val LightPu = PuColors(
     dark = false,
-    bg = Color(0xFFFFFFFF),
-    surface = Color(0xE8FFFFFF),
-    line = Color(0xFFEBEBED),
-    lineSoft = Color(0xFFF1F1F4),
-    inputBorder = Color(0xFFE4E4E8),
-    text = Color(0xFF17171B),
-    textSub = Color(0xFF747477),
-    text2 = Color(0xFF3A3A42),
-    bubble = Color(0xFFF4F4F7),
-    userBubble = Color(0xFF17171B),
-    onUserBubble = Color(0xFFFFFFFF),
-    agentBubble = Color(0xFFF4F4F7),
-    primary = Color(0xFF17171B),
-    onPrimary = Color(0xFFFFFFFF),
-    accent = Color(0xFF17171B),
+    bg = Color(0xFFF2F3F5),
+    surface = Color(0xF0FAFBFC),
+    line = Color(0xFFDADDE2),
+    lineSoft = Color(0xFFE6E8EC),
+    inputBorder = Color(0xFFC8CDD6),
+    text = Color(0xFF111317),
+    textSub = Color(0xFF5D626E),
+    text2 = Color(0xFF2B2F38),
+    bubble = Color(0xFFE8EAEE),
+    userBubble = Color(0xFF15181E),
+    onUserBubble = Color(0xFFF6F7F9),
+    agentBubble = Color(0xFFE8EAEE),
+    primary = Color(0xFF15181E),
+    onPrimary = Color(0xFFF6F7F9),
+    accent = Color(0xFFC47D12),
     onAccent = Color(0xFFFFFFFF),
-    accentText = Color(0xFF17171B),
-    accentSoft = Color(0xFFF4F4F7),
-    accentBorder = Color(0xFFE4E4E8),
-    danger = Color(0xFFD6292F),
-    dangerSoft = Color(0xFFFDECEC),
-    dangerBorder = Color(0xFFF6CDCE),
-    money = Color(0xFF0B7350),
-    moneySoft = Color(0xFFE2F4EC),
-    moneyBorder = Color(0xFFBFE4D3),
-    secure = Color(0xFF17171B),
-    secureSoft = Color(0xFFF4F4F7),
-    secureBorder = Color(0xFFE4E4E8),
-    success = Color(0xFF0B8457),
-    successSoft = Color(0xFFE2F4EC),
-    sunken = Color(0xFFF5F5F8),
-    chip = Color(0xFFF4F4F5),
-    segmentBg = Color(0xFFF0F0F3),
+    accentText = Color(0xFF9F6208),
+    accentSoft = Color(0xFFFDF3E2),
+    accentBorder = Color(0xFFE8C486),
+    danger = Color(0xFFC93833),
+    dangerSoft = Color(0xFFFCECEC),
+    dangerBorder = Color(0xFFEBB6B4),
+    money = Color(0xFFC47D12),
+    moneySoft = Color(0xFFFDF3E2),
+    moneyBorder = Color(0xFFE8C486),
+    secure = Color(0xFF15181E),
+    secureSoft = Color(0xFFE8EAEE),
+    secureBorder = Color(0xFFC8CDD6),
+    success = Color(0xFFC47D12),
+    successSoft = Color(0xFFFDF3E2),
+    sunken = Color(0xFFE9EBEE),
+    chip = Color(0xFFE5E7EC),
+    segmentBg = Color(0xFFE3E5EA),
     segmentOn = Color(0xFFFFFFFF),
-    switchOff = Color(0xFFCBD0D9),
-    radioOff = Color(0xFFA8AFBB),
-    scrim = Color(0x5C0B0E14),
-    glow = Color(0xFF17171B),
-    agentDot = Color(0xFF17171B),
-    liveBg = Color(0xFFF4F4F7),
-    liveBorder = Color(0xFFE4E4E8),
-    liveText = Color(0xFF17171B),
-    memory = Color(0xFFA34617),
-    memorySoft = Color(0xFFFFF1E7),
-    memoryText = Color(0xFF4A3428),
-    guessBg = Color(0xFFFFF6E3),
-    skyTop = Color(0xFFFFFFFF),
-    skyMid = Color(0xFFFFFFFF),
+    switchOff = Color(0xFFC4C8D0),
+    radioOff = Color(0xFF989FA9),
+    scrim = Color(0x660A0B0E),
+    glow = Color(0xFFC47D12),
+    agentDot = Color(0xFFC47D12),
+    liveBg = Color(0xFFFDF3E2),
+    liveBorder = Color(0xFFE8C486),
+    liveText = Color(0xFF9F6208),
+    memory = Color(0xFFC47D12),
+    memorySoft = Color(0xFFFDF3E2),
+    memoryText = Color(0xFF47300E),
+    guessBg = Color(0xFFFAF0DC),
+    skyTop = Color(0xFFF2F3F5),
+    skyMid = Color(0xFFF2F3F5),
 )
 
 val DarkPu = PuColors(
     dark = true,
-    bg = Color(0xFF000000),
-    surface = Color(0xE60B0B0D),
-    line = Color(0xFF242428),
-    lineSoft = Color(0xFF1A1A1E),
-    inputBorder = Color(0xFF2C2C30),
-    text = Color(0xFFF8F8F8),
-    textSub = Color(0xFFACABB8),
-    text2 = Color(0xFFD6D6DE),
-    bubble = Color(0xFF292930),
-    userBubble = Color(0xFFF8F8FB),
-    onUserBubble = Color(0xFF17171B),
-    agentBubble = Color(0xFF292930),
-    primary = Color(0xFFF8F8FB),
-    onPrimary = Color(0xFF17171B),
-    accent = Color(0xFFF8F8FB),
-    onAccent = Color(0xFF17171B),
-    accentText = Color(0xFFF8F8F8),
-    accentSoft = Color(0xFF292930),
-    accentBorder = Color(0xFF343436),
-    danger = Color(0xFFFF8A86),
-    dangerSoft = Color(0xFF3A1B1D),
-    dangerBorder = Color(0xFF5E2A2D),
-    money = Color(0xFF5FD3A5),
-    moneySoft = Color(0xFF12312A),
-    moneyBorder = Color(0xFF1F4F42),
-    secure = Color(0xFFF8F8FB),
-    secureSoft = Color(0xFF292930),
-    secureBorder = Color(0xFF343436),
-    success = Color(0xFF4FD1A0),
-    successSoft = Color(0xFF12312A),
-    sunken = Color(0xFF24242C),
-    chip = Color(0xFF2C2C2E),
-    segmentBg = Color(0xFF24242C),
-    segmentOn = Color(0xFF343943),
-    switchOff = Color(0xFF3B414C),
-    radioOff = Color(0xFF5B6370),
-    scrim = Color(0x99000000),
-    glow = Color(0xFFF8F8FB),
-    agentDot = Color(0xFFF8F8FB),
-    liveBg = Color(0xFF292930),
-    liveBorder = Color(0xFF343436),
-    liveText = Color(0xFFF8F8F8),
-    memory = Color(0xFFFFB58A),
-    memorySoft = Color(0xFF33241B),
-    memoryText = Color(0xFFF3DDD0),
-    guessBg = Color(0xFF2E2717),
-    skyTop = Color(0xFF000000),
-    skyMid = Color(0xFF000000),
+    bg = Color(0xFF0A0B0D),
+    surface = Color(0xEB13151A),
+    line = Color(0xFF252932),
+    lineSoft = Color(0xFF1B1E24),
+    inputBorder = Color(0xFF303540),
+    text = Color(0xFFF2F3F6),
+    textSub = Color(0xFF9197A4),
+    text2 = Color(0xFFCED2DC),
+    bubble = Color(0xFF1A1D23),
+    userBubble = Color(0xFFECEEF2),
+    onUserBubble = Color(0xFF0D0E11),
+    agentBubble = Color(0xFF171A20),
+    primary = Color(0xFFF0F2F5),
+    onPrimary = Color(0xFF0C0D10),
+    // ONE signal colour: Instrument Amber
+    accent = Color(0xFFE89E28),
+    onAccent = Color(0xFF0C0D10),
+    accentText = Color(0xFFF2AE42),
+    accentSoft = Color(0xFF261D0F),
+    accentBorder = Color(0xFF563E18),
+    // ONE warning colour: Signal Red
+    danger = Color(0xFFE2524C),
+    dangerSoft = Color(0xFF2D1516),
+    dangerBorder = Color(0xFF612626),
+    money = Color(0xFFE89E28),
+    moneySoft = Color(0xFF261D0F),
+    moneyBorder = Color(0xFF563E18),
+    secure = Color(0xFFF0F2F5),
+    secureSoft = Color(0xFF1C1F26),
+    secureBorder = Color(0xFF323742),
+    success = Color(0xFFE89E28),
+    successSoft = Color(0xFF261D0F),
+    sunken = Color(0xFF121419),
+    chip = Color(0xFF1D2027),
+    segmentBg = Color(0xFF14171D),
+    segmentOn = Color(0xFF262A34),
+    switchOff = Color(0xFF303540),
+    radioOff = Color(0xFF545B68),
+    scrim = Color(0xB3050608),
+    glow = Color(0xFFE89E28),
+    agentDot = Color(0xFFE89E28),
+    liveBg = Color(0xFF261D0F),
+    liveBorder = Color(0xFF563E18),
+    liveText = Color(0xFFF2AE42),
+    memory = Color(0xFFE89E28),
+    memorySoft = Color(0xFF261D0F),
+    memoryText = Color(0xFFF3D5A3),
+    guessBg = Color(0xFF221C11),
+    skyTop = Color(0xFF0A0B0D),
+    skyMid = Color(0xFF0A0B0D),
 )
 
-val LocalPu = staticCompositionLocalOf { LightPu }
+val LocalPu = staticCompositionLocalOf { DarkPu }
 
-/** Shorthand for the current palette. */
 val pu: PuColors
     @Composable get() = LocalPu.current
 
-/** The phone's own sans-serif: it has the Hangul and Arabic of the device and shows at once, offline too. */
 val PuSans: FontFamily = FontFamily.SansSerif
-
-/** Code, file paths and sign-in codes. */
 val PuMono: FontFamily = FontFamily.Monospace
 
-/** Times, distances and counts: the text face with figures of one width. */
-val MonoStyle = TextStyle(fontFamily = PuSans, fontFeatureSettings = "tnum")
+val MonoStyle = TextStyle(fontFamily = PuMono, fontFeatureSettings = "tnum")
 
-private val BaseText = TextStyle(fontFamily = PuSans, fontSize = 15.sp, lineHeight = 23.sp, letterSpacing = (-0.1).sp)
+private val BaseText = TextStyle(fontFamily = PuSans, fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = (-0.1).sp)
 
 private val PuTypography = Typography().let { t ->
     Typography(
-        displayLarge = t.displayLarge.copy(fontFamily = PuSans),
-        displayMedium = t.displayMedium.copy(fontFamily = PuSans),
-        displaySmall = t.displaySmall.copy(fontFamily = PuSans),
-        headlineLarge = t.headlineLarge.copy(fontFamily = PuSans),
-        headlineMedium = t.headlineMedium.copy(fontFamily = PuSans),
-        headlineSmall = t.headlineSmall.copy(fontFamily = PuSans),
-        titleLarge = t.titleLarge.copy(fontFamily = PuSans),
-        titleMedium = t.titleMedium.copy(fontFamily = PuSans),
-        titleSmall = t.titleSmall.copy(fontFamily = PuSans),
+        displayLarge = t.displayLarge.copy(fontFamily = PuSans, fontWeight = FontWeight.Bold, letterSpacing = (-1.0).sp),
+        displayMedium = t.displayMedium.copy(fontFamily = PuSans, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+        displaySmall = t.displaySmall.copy(fontFamily = PuSans, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp),
+        headlineLarge = t.headlineLarge.copy(fontFamily = PuSans, fontWeight = FontWeight.Bold),
+        headlineMedium = t.headlineMedium.copy(fontFamily = PuSans, fontWeight = FontWeight.SemiBold),
+        headlineSmall = t.headlineSmall.copy(fontFamily = PuSans, fontWeight = FontWeight.SemiBold),
+        titleLarge = t.titleLarge.copy(fontFamily = PuSans, fontWeight = FontWeight.SemiBold),
+        titleMedium = t.titleMedium.copy(fontFamily = PuSans, fontWeight = FontWeight.SemiBold),
+        titleSmall = t.titleSmall.copy(fontFamily = PuMono, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp),
         bodyLarge = BaseText,
         bodyMedium = BaseText,
         bodySmall = t.bodySmall.copy(fontFamily = PuSans),
-        labelLarge = t.labelLarge.copy(fontFamily = PuSans),
-        labelMedium = t.labelMedium.copy(fontFamily = PuSans),
-        labelSmall = t.labelSmall.copy(fontFamily = PuSans),
+        labelLarge = t.labelLarge.copy(fontFamily = PuMono, letterSpacing = 0.8.sp),
+        labelMedium = t.labelMedium.copy(fontFamily = PuMono, letterSpacing = 0.6.sp),
+        labelSmall = t.labelSmall.copy(fontFamily = PuMono, letterSpacing = 0.6.sp),
     )
 }
 
@@ -232,23 +226,24 @@ fun isDark(mode: ThemeMode): Boolean = when (mode) {
     ThemeMode.DARK -> true
 }
 
-/** [fontScale]: Settings "글자 크기", on top of the system font size. */
 @Composable
 fun PhoneUseTheme(dark: Boolean, fontScale: Float = 1f, content: @Composable () -> Unit) {
     val c = if (dark) DarkPu else LightPu
     val scheme = if (dark) {
         darkColorScheme(
-            primary = c.primary, onPrimary = c.onPrimary, background = c.bg, onBackground = c.text,
-            surface = c.surface, onSurface = c.text, onSurfaceVariant = c.textSub, outline = c.inputBorder,
-            outlineVariant = c.line, error = c.danger, surfaceContainerLow = c.surface, surfaceContainer = c.surface,
-            surfaceContainerHigh = c.surface, surfaceContainerHighest = c.surface, scrim = Color.Black,
+            primary = c.primary, onPrimary = c.onPrimary, secondary = c.accent, onSecondary = c.onAccent,
+            background = c.bg, onBackground = c.text, surface = c.surface, onSurface = c.text,
+            onSurfaceVariant = c.textSub, outline = c.inputBorder, outlineVariant = c.line, error = c.danger,
+            surfaceContainerLow = c.sunken, surfaceContainer = c.surface,
+            surfaceContainerHigh = c.chip, surfaceContainerHighest = c.segmentOn, scrim = Color.Black,
         )
     } else {
         lightColorScheme(
-            primary = c.primary, onPrimary = c.onPrimary, background = c.bg, onBackground = c.text,
-            surface = c.surface, onSurface = c.text, onSurfaceVariant = c.textSub, outline = c.inputBorder,
-            outlineVariant = c.line, error = c.danger, surfaceContainerLow = c.surface, surfaceContainer = c.surface,
-            surfaceContainerHigh = c.surface, surfaceContainerHighest = c.surface, scrim = Color.Black,
+            primary = c.primary, onPrimary = c.onPrimary, secondary = c.accent, onSecondary = c.onAccent,
+            background = c.bg, onBackground = c.text, surface = c.surface, onSurface = c.text,
+            onSurfaceVariant = c.textSub, outline = c.inputBorder, outlineVariant = c.line, error = c.danger,
+            surfaceContainerLow = c.sunken, surfaceContainer = c.surface,
+            surfaceContainerHigh = c.chip, surfaceContainerHighest = c.segmentOn, scrim = Color.Black,
         )
     }
     val selection = TextSelectionColors(handleColor = c.accent, backgroundColor = c.accent.copy(alpha = 0.22f))

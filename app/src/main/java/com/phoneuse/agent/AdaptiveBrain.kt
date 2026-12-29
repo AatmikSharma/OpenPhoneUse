@@ -112,19 +112,84 @@ object AdaptiveBrain {
 
     fun isTeaching(): Boolean = synchronized(lock) { recordingName != null }
 
-    fun recordGuidedStep(tool: String, target: String, value: String = "") {
+    /** Records a step by intent & UI element description; NEVER records passwords, OTPs, or payment fields (F2). */
+    fun recordGuidedStep(tool: String, target: String, value: String = ""): Boolean {
+        if (SensitiveDataFilter.isSensitiveUiField(target) || !SensitiveDataFilter.isSafeToStore(value)) {
+            return false
+        }
         synchronized(lock) {
-            if (recordingName == null) return
+            if (recordingName == null) return false
             val step = WorkflowStep(
                 tool = clean(tool).take(32),
                 target = clean(target).take(100),
                 value = clean(value).take(120),
             )
-            if (step.tool.isBlank()) return
-            // Avoid recording exact duplicate back-to-back step
+            if (step.tool.isBlank()) return false
             if (recordingSteps.lastOrNull() != step && recordingSteps.size < 20) {
                 recordingSteps.add(step)
+                return true
             }
+            return false
+        }
+    }
+
+    fun allWorkflows(): List<TaughtWorkflow> = synchronized(lock) { workflows.toList() }
+
+    fun renameWorkflow(oldName: String, newName: String, newTrigger: String? = null): Boolean {
+        val cNew = clean(newName).take(60)
+        if (cNew.length < 2) return false
+        synchronized(lock) {
+            val idx = workflows.indexOfFirst { it.name.equals(oldName, ignoreCase = true) }
+            if (idx < 0) return false
+            val cur = workflows[idx]
+            val trig = newTrigger?.let(::clean)?.take(100)?.takeIf { it.isNotBlank() } ?: cur.trigger
+            workflows[idx] = cur.copy(name = cNew, trigger = trig)
+            saveLocked()
+            _version.value += 1
+            return true
+        }
+    }
+
+    fun deleteWorkflow(name: String): Boolean = synchronized(lock) {
+        val removed = workflows.removeAll { it.name.equals(name, ignoreCase = true) }
+        if (removed) {
+            saveLocked()
+            _version.value += 1
+        }
+        removed
+    }
+
+    fun updateWorkflowStepValue(workflowName: String, stepIndex: Int, newTarget: String, newValue: String): Boolean {
+        if (SensitiveDataFilter.isSensitiveUiField(newTarget) || !SensitiveDataFilter.isSafeToStore(newValue)) return false
+        synchronized(lock) {
+            val idx = workflows.indexOfFirst { it.name.equals(workflowName, ignoreCase = true) }
+            if (idx < 0) return false
+            val wf = workflows[idx]
+            if (stepIndex !in wf.steps.indices) return false
+            val updatedSteps = wf.steps.toMutableList()
+            updatedSteps[stepIndex] = updatedSteps[stepIndex].copy(
+                target = clean(newTarget).take(100),
+                value = clean(newValue).take(120),
+            )
+            workflows[idx] = wf.copy(steps = updatedSteps)
+            saveLocked()
+            _version.value += 1
+            return true
+        }
+    }
+
+    /** Substitutes `{value}` or `{key}` placeholders in a taught workflow with fresh runtime values (F2). */
+    fun resolveWorkflowSteps(wf: TaughtWorkflow, paramValue: String = ""): List<WorkflowStep> {
+        if (paramValue.isBlank()) return wf.steps
+        val cleanParam = clean(paramValue).take(120)
+        return wf.steps.map { s ->
+            val resolvedVal = when {
+                s.value.contains("{") -> s.value.replace(Regex("\{[^}]+\}"), cleanParam)
+                s.tool == "type_in_field" -> cleanParam
+                else -> s.value
+            }
+            val resolvedTarget = if (s.target.contains("{")) s.target.replace(Regex("\{[^}]+\}"), cleanParam) else s.target
+            s.copy(target = resolvedTarget, value = resolvedVal)
         }
     }
 

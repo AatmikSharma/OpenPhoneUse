@@ -4,6 +4,8 @@ import android.app.Application
 import com.phoneuse.agent.AdaptiveBrain
 import com.phoneuse.agent.EmotionEngine
 import com.phoneuse.agent.FeatureForge
+import com.phoneuse.agent.ProactiveEngine
+import com.phoneuse.ui.glass.GraphicsSettings
 import com.phoneuse.agent.HopeMemoryStore
 import com.phoneuse.live.VoiceAuthEngine
 import com.phoneuse.agent.StepProfiler
@@ -21,6 +23,8 @@ class PhoneUseApp : Application() {
         VoiceAuthEngine.init(File(filesDir, "voice_auth"))
         EmotionEngine.init(File(filesDir, "emotion_engine"))
         FeatureForge.init(File(filesDir, "feature_forge"))
+        ProactiveEngine.init(File(filesDir, "proactive_help"))
+        GraphicsSettings.init(File(filesDir, "graphics_prefs"))
         updateLanguage(resources.configuration)
         // OSM tile policy: identify the app; keep tiles in the cache dir (no storage permission needed).
         Configuration.getInstance().apply {

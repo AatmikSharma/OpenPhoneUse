@@ -3,6 +3,8 @@ package com.phoneuse.live
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -11,6 +13,7 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
@@ -22,12 +25,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.sqrt
 
 /**
- * Full-duplex low-latency voice engine for HOPE Live:
- * - Configures AudioManager MODE_IN_COMMUNICATION + speakerphone routing so hardware AEC works cleanly on tablets.
- * - Attaches hardware AcousticEchoCanceler, NoiseSuppressor, and AutomaticGainControl to the capture session.
- * - Shares the capture audioSessionId with AudioTrack (USAGE_VOICE_COMMUNICATION + PERFORMANCE_MODE_LOW_LATENCY).
- * - Runs a lightweight 20ms-frame adaptive RMS voice activity detector (VAD) for local barge-in (<120ms):
- *   speaking while HOPE is talking flushes playback immediately without waiting for a server round-trip.
+ * F5 Full-duplex voice engine for HOPE Live:
+ * - Requests proper AudioFocus (USAGE_VOICE_COMMUNICATION) and pauses mic/playback cleanly during
+ *   incoming phone calls or audio-focus loss, resuming automatically on focus regain.
+ * - Routes Bluetooth SCO / BLE Audio / Wired headsets cleanly on Android 12+ via setCommunicationDevice,
+ *   falling back to speakerphone only when no headset is attached.
+ * - Hardware AcousticEchoCanceler, NoiseSuppressor, and AutomaticGainControl bound to shared audioSessionId.
+ * - Local 20ms-frame adaptive RMS VAD barge-in (<120ms) + optional VoiceAuthEngine speaker lock.
  */
 internal class LiveAudio(private val context: Context? = null) {
     private val output = Channel<ByteArray>(capacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -36,13 +40,17 @@ internal class LiveAudio(private val context: Context? = null) {
     @Volatile private var generation = 0
     @Volatile private var lastPlaybackWriteAt = 0L
     @Volatile private var lastBargeInAt = 0L
+    @Volatile var pausedByFocusLoss: Boolean = false
+        private set
+    @Volatile var activeRouteLabel: String = "SPEAKER"
+        private set
     @Volatile var inputLevel: Float = 0f
         private set
     @Volatile var isSpeaking: Boolean = false
         private set
 
     fun enqueue(pcm: ByteArray) {
-        output.trySend(pcm)
+        if (!pausedByFocusLoss) output.trySend(pcm)
     }
 
     fun interrupt() {
@@ -51,31 +59,94 @@ internal class LiveAudio(private val context: Context? = null) {
         isSpeaking = false
     }
 
-    /** Enters full-duplex voice communication mode for the duration of [block], restoring previous audio state on exit. */
+    /** Enters full-duplex voice communication mode with AudioFocus & Bluetooth routing, restoring cleanly on exit. */
     suspend fun <T> withVoiceMode(block: suspend () -> T): T {
         val am = context?.getSystemService(AudioManager::class.java) ?: return block()
         val prevMode = runCatching { am.mode }.getOrDefault(AudioManager.MODE_NORMAL)
         @Suppress("DEPRECATION")
         val prevSpeaker = runCatching { am.isSpeakerphoneOn }.getOrDefault(false)
-        runCatching {
-            am.mode = AudioManager.MODE_IN_COMMUNICATION
-            @Suppress("DEPRECATION")
-            if (!am.isBluetoothScoOn && !am.isWiredHeadsetOn) {
-                am.isSpeakerphoneOn = true
+
+        val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS,
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    pausedByFocusLoss = true
+                    interrupt()
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    pausedByFocusLoss = false
+                }
             }
         }
+
+        val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .setOnAudioFocusChangeListener(focusListener)
+            .build()
+
+        runCatching {
+            am.requestAudioFocus(focusReq)
+            am.mode = AudioManager.MODE_IN_COMMUNICATION
+            routeCommunicationAudio(am)
+        }
+
         return try {
             block()
         } finally {
+            pausedByFocusLoss = false
             runCatching {
-                @Suppress("DEPRECATION")
-                am.isSpeakerphoneOn = prevSpeaker
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    am.clearCommunicationDevice()
+                } else {
+                    @Suppress("DEPRECATION")
+                    am.isSpeakerphoneOn = prevSpeaker
+                }
                 am.mode = prevMode
+                am.abandonAudioFocusRequest(focusReq)
             }
         }
     }
 
-    @SuppressLint("MissingPermission") // Checked by the microphone foreground service.
+    private fun routeCommunicationAudio(am: AudioManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val devices = am.availableCommunicationDevices
+            val preferred = devices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            } ?: devices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+            } ?: devices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            }
+            if (preferred != null && am.setCommunicationDevice(preferred)) {
+                activeRouteLabel = when (preferred.type) {
+                    AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BLUETOOTH"
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> "HEADSET"
+                    else -> "SPEAKER"
+                }
+                return
+            }
+        }
+        @Suppress("DEPRECATION")
+        if (am.isBluetoothScoOn) {
+            activeRouteLabel = "BLUETOOTH"
+        } else if (am.isWiredHeadsetOn) {
+            activeRouteLabel = "HEADSET"
+        } else {
+            @Suppress("DEPRECATION")
+            am.isSpeakerphoneOn = true
+            activeRouteLabel = "SPEAKER"
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     suspend fun record(
         onBargeIn: () -> Unit = {},
         send: (ByteArray) -> Unit,
@@ -114,28 +185,29 @@ internal class LiveAudio(private val context: Context? = null) {
             recorder.startRecording()
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
 
-            // 20ms PCM16 frames @ 16kHz = 320 samples = 640 bytes -> crisp streaming & <120ms barge-in
             val chunk = ByteArray(640)
             var noiseFloor = 220.0
             var hotFrames = 0
 
             while (isActive) {
+                if (pausedByFocusLoss) {
+                    inputLevel = 0f
+                    delay(40)
+                    continue
+                }
                 val n = recorder.read(chunk, 0, chunk.size, AudioRecord.READ_NON_BLOCKING)
                 check(n >= 0)
                 if (n > 0) {
                     val rms = computeRms(chunk, n)
-                    // Smoothly normalize level (0..1) for the Liquid Glass Live Orb
                     val norm = ((rms - 120.0) / 3600.0).coerceIn(0.0, 1.0).toFloat()
                     inputLevel = if (norm > inputLevel) norm else inputLevel * 0.78f + norm * 0.22f
 
                     val now = SystemClock.uptimeMillis()
                     val assistantTalking = isSpeaking || (now - lastPlaybackWriteAt) < 280L
                     if (!assistantTalking) {
-                        // Track ambient room noise slowly when HOPE is quiet
                         noiseFloor = (noiseFloor * 0.96 + rms * 0.04).coerceIn(140.0, 1200.0)
                         hotFrames = 0
                     } else {
-                        // Local VAD barge-in: 3 consecutive 20ms frames (~60ms) above adaptive threshold
                         val threshold = maxOf(1050.0, noiseFloor * 3.1)
                         if (rms > threshold) {
                             hotFrames++
@@ -153,7 +225,6 @@ internal class LiveAudio(private val context: Context? = null) {
                     if (VoiceAuthEngine.shouldAllowChunk(chunk, n, rms)) {
                         send(chunk.copyOf(n))
                     } else {
-                        // Gate non-Boss speech cleanly so HOPE responds only to Boss's enrolled voice
                         send(ByteArray(n))
                     }
                 } else {
@@ -170,7 +241,6 @@ internal class LiveAudio(private val context: Context? = null) {
     }
 
     suspend fun playback() = withContext(Dispatchers.IO) {
-        // Give recorder a brief moment to publish its audioSessionId so hardware AEC binds cleanly.
         val waitUntil = SystemClock.uptimeMillis() + 250L
         while (sessionId.get() == AudioManager.AUDIO_SESSION_ID_GENERATE && SystemClock.uptimeMillis() < waitUntil) {
             delay(10)
@@ -207,6 +277,11 @@ internal class LiveAudio(private val context: Context? = null) {
             var playing = generation
             track.play()
             while (isActive) {
+                if (pausedByFocusLoss) {
+                    isSpeaking = false
+                    delay(40)
+                    continue
+                }
                 if (playing != generation) {
                     track.pause()
                     track.flush()
@@ -224,7 +299,7 @@ internal class LiveAudio(private val context: Context? = null) {
                 }
                 isSpeaking = true
                 var offset = 0
-                while (isActive && offset < pcm.size && playing == generation) {
+                while (isActive && offset < pcm.size && playing == generation && !pausedByFocusLoss) {
                     val n = track.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_NON_BLOCKING)
                     check(n >= 0)
                     if (n > 0) {

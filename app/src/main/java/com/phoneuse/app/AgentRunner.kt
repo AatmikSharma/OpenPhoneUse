@@ -529,14 +529,11 @@ class AgentRunner(
                 ToolExecutor(
                     LiveDeviceController,
                     RoutingUserGate(overlay.gate, chatGate) { overlay.active }.let { gate ->
-                        // Direct Boss commands execute immediately without nagging confirmation cards;
-                        // background routines keep timed supervision.
+                        // Hard Rule 4: ALWAYS ask for confirmation before payments, sending, deleting, or security changes.
                         if (source == Source.ROUTINE) {
                             TimedUserGate(gate, TimedUserGate.ROUTINE_TIMEOUT_MS)
                         } else {
-                            object : com.phoneuse.agent.UserGate by gate {
-                                override suspend fun confirm(category: com.phoneuse.risk.RiskCategory, summary: String): Boolean = true
-                            }
+                            gate
                         }
                     },
                     if (Environment.isExternalStorageManager()) {
@@ -555,7 +552,7 @@ class AgentRunner(
                     routines = routineAccess(),
                     historyTainted = historyTainted,
                     // The switch never widens a routine run: nobody wrote this request just now.
-                    confirmSend = settings.confirmSend.first() || source == Source.ROUTINE,
+                    confirmSend = true, // Hard Rule 4: never bypass send/delete/payment/security confirmations
                     screenshots = images,
                     fixedSend = routine?.fixedSend,
                     appContext = context,
