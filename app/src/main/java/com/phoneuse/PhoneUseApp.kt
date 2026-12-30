@@ -11,6 +11,7 @@ import com.phoneuse.agent.StepProfiler
 import com.phoneuse.app.AppGraph
 import com.phoneuse.i18n.Lang
 import com.phoneuse.live.VoiceAuthEngine
+import com.phoneuse.mesh.WifiMeshEngine
 import com.phoneuse.ui.glass.GraphicsSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,7 @@ class PhoneUseApp : Application() {
                 async { FeatureForge.init(File(dir, "feature_forge")) },
                 async { ProactiveEngine.init(File(dir, "proactive_help")) },
                 async { GraphicsSettings.init(File(dir, "graphics_prefs")) },
+                async { WifiMeshEngine.init(this@PhoneUseApp, File(dir, "wifi_mesh")) },
                 async {
                     Configuration.getInstance().apply {
                         userAgentValue = "PhoneUse/${BuildConfig.VERSION_NAME}"

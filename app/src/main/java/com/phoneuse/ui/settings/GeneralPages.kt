@@ -53,7 +53,9 @@ import com.phoneuse.agent.FeatureForge
 import com.phoneuse.ui.chat.FeatureForgeDialog
 import com.phoneuse.ui.chat.ProactiveSettingsDialog
 import com.phoneuse.ui.chat.TaskLogTimelineDialog
+import com.phoneuse.mesh.WifiMeshEngine
 import com.phoneuse.ui.chat.VoiceLockDialog
+import com.phoneuse.ui.chat.WifiMeshDialog
 import com.phoneuse.ui.glass.GraphicsSettings
 import com.phoneuse.ui.theme.BodyText
 import com.phoneuse.ui.theme.ButtonKind
@@ -232,6 +234,8 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
     var forgeOpen by remember { mutableStateOf(false) }
     var timelineOpen by remember { mutableStateOf(false) }
     var proactiveOpen by remember { mutableStateOf(false) }
+    var meshOpen by remember { mutableStateOf(false) }
+    val meshList by WifiMeshEngine.devices.collectAsState()
     val gfxState by GraphicsSettings.state.collectAsState()
     val brainBadge = remember(brainVersion, memVersion) { AdaptiveBrain.badgeText() }
     val voiceBadge = remember(voiceLocked, voiceEnrolled) { VoiceAuthEngine.statusBadge() }
@@ -283,6 +287,14 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
                 mono = true,
             )
             NavRow(
+                PuIcons.Phone,
+                tr("Wi-Fi Ecosystem Mesh", "Wi-Fi 기기 생태계"),
+                "${meshList.count { it.online }}/${meshList.size} online",
+                onClick = { meshOpen = true },
+                sub = tr("Control Moto Pad 60 Neo, OnePlus 12R, POCO C61 over same Wi-Fi", "같은 Wi-Fi의 모든 기기를 Live·채팅으로 제어해요"),
+                mono = true,
+            )
+            NavRow(
                 PuIcons.Lock,
                 tr("Boss Voiceprint Lock", "보스 음성 잠금"),
                 voiceBadge,
@@ -323,6 +335,7 @@ internal fun AdvancedPage(settings: SettingsStore, onBack: () -> Unit, modifier:
     if (forgeOpen) FeatureForgeDialog { forgeOpen = false }
     if (timelineOpen) TaskLogTimelineDialog { timelineOpen = false }
     if (proactiveOpen) ProactiveSettingsDialog { proactiveOpen = false }
+    if (meshOpen) WifiMeshDialog { meshOpen = false }
 }
 
 @Composable

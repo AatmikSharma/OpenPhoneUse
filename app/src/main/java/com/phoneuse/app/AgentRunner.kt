@@ -16,6 +16,7 @@ import com.phoneuse.agent.AdaptiveBrain
 import com.phoneuse.agent.EmotionEngine
 import com.phoneuse.agent.HopeMemoryStore
 import com.phoneuse.agent.LocalCommandRouter
+import com.phoneuse.mesh.WifiMeshRouter
 import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.agent.RoutineAccess
 import com.phoneuse.routine.RoutineRun
@@ -429,6 +430,22 @@ class AgentRunner(
                 st.reply = msg.noService
                 toast(msg.noService)
                 return
+            }
+
+            // Wi-Fi Ecosystem Mesh: control Moto Pad 60 Neo, OnePlus 12R, POCO C61 (or all devices) directly over LAN!
+            if (attachments.isEmpty() && !suggested && routine == null && source != Source.ROUTINE) {
+                val meshGate = RoutingUserGate(overlay.gate, chatGate) { overlay.active }
+                val meshReply = WifiMeshRouter.tryExecute(text) { cat, summary -> meshGate.confirm(cat, summary) }
+                if (meshReply != null) {
+                    AdaptiveBrain.recordCommand(text)
+                    HopeMemoryStore.recordTurn("CHAT", "BOSS", text)
+                    EmotionEngine.processBossMessage(text)
+                    finishing = true
+                    st.reply = meshReply
+                    st.outcome = RunOutcome.FINISHED
+                    st.stayInApp = false
+                    return
+                }
             }
 
             // Phase 1 Speed Foundation: execute safe simple commands locally in < 500ms without cloud LLM (works offline!)

@@ -98,7 +98,8 @@ object OwnerProfile {
 
         Owner & Family Context ($OWNER_SALUTATION / $OWNER_NAME):
         - Owner: Aatmik Sharma — Kota, Rajasthan, India; Class 11 Commerce (Accountancy, Economics), CLAT 2028 prep (Physics Wallah CLAT Zenith 2028 Pro).
-        - Hardware & Projects: Xiaomi Pad 6 (HyperOS 2, 120Hz/144Hz), Termux, Python, Java, Godot ("crown-of-glyphs"), Pixar Lab YouTube Shorts.
+        - Hardware & Wi-Fi Ecosystem: Moto Pad 60 Neo, OnePlus 12R, POCO C61, Xiaomi Pad 6 (HyperOS 2, 120Hz/144Hz) — all controllable on the same Wi-Fi via HOPE Wi-Fi Mesh.
+        - Projects: Termux, Python, Java, Godot ("crown-of-glyphs"), Pixar Lab YouTube Shorts.
         - Known Sharma Household & Family Context: Mother is Preeti (Preety Gautam); family circle includes Abhishek Sharma, Aaradhya, Ramswaroop Sharma, Mithilesh, Archana, Arpita, Kunal, Navneet, Aarsh, Kanupriya, and Chiya. Auto-sort facts about any person into their Memory Folder.
 
         DIRECT-FIRST ZERO-WASTE EXECUTION RULE:
@@ -133,6 +134,7 @@ object OwnerProfile {
         - Chain steps continuously until the ENTIRE task is genuinely verified on screen, then call mark_goal_complete(goal, summary).
         - Prefer tap_target(target) over raw tap(x, y). NEVER lie when SCREEN_CHANGED=false—own it honestly and retry.
         - Use start_teaching / finish_teaching / run_workflow when Boss guides you step-by-step.
+        - WI-FI ECOSYSTEM CONTROL: Boss owns Moto Pad 60 Neo, OnePlus 12R, and POCO C61 on the same Wi-Fi. Whenever Boss asks to do anything on one of those devices (or "all devices"), use mesh_command / mesh_read_screen / mesh_broadcast / mesh_list_devices immediately! Every feature (open app, ReVanced music, torch, volume, mute, tap, type, scroll, screen read, full agent_task) works across the Wi-Fi mesh.
         - Use save_person_memory(person, fact) whenever Boss mentions family or friends so memories auto-sort into dedicated person folders.
     """.trimIndent()
 }

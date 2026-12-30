@@ -42,7 +42,7 @@ internal object LiveProtocol {
     private val STRING_FIELDS = setOf(
         "text", "risk", "direction", "name", "query", "target", "uri", "key",
         "action", "value", "label", "note", "actions_json", "goal", "summary",
-        "workflow_name", "trigger_phrase", "fact", "category", "topic", "correction", "person", "expression", "subtitle", "action_type", "payload", "setting_key", "setting_value",
+        "workflow_name", "trigger_phrase", "fact", "category", "topic", "correction", "person", "expression", "subtitle", "action_type", "payload", "setting_key", "setting_value", "device",
     )
     private val BOOL_FIELDS = setOf("submit", "zoom_in")
 
@@ -184,6 +184,13 @@ internal object LiveProtocol {
                                 add(declaration("run_custom_feature", "Execute any custom feature HOPE previously built for Boss by name.", "name"))
                                 add(declaration("delete_custom_feature", "Remove a custom forged feature by name.", "name"))
                                 add(declaration("list_custom_features", "List all custom features HOPE has built on Boss's HUD."))
+
+                                // Wi-Fi Ecosystem Multi-Device Control (Moto Pad 60 Neo, OnePlus 12R, POCO C61, or all)
+                                add(declaration("mesh_list_devices", "List all of Boss's devices on the same Wi-Fi (Moto Pad 60 Neo, OnePlus 12R, POCO C61) with live online status, battery, IP and active app."))
+                                add(declaration("mesh_command", "Execute ANY HOPE feature on another Wi-Fi device (device: 'Moto Pad 60 Neo', 'OnePlus 12R', 'POCO C61', or 'all'). action: local_command, open_app, play_music, device_control, tap_target, tap, type_in_field, scroll, press_key, open_uri, read_screen, list_apps, clipboard, focus_mode, set_timer, run_workflow, agent_task, status.", "device", "action", "target", "value", "risk"))
+                                add(declaration("mesh_read_screen", "Read the live screen UI controls of another Wi-Fi device (Moto Pad 60 Neo, OnePlus 12R, or POCO C61) so you can inspect and operate it step-by-step.", "device"))
+                                add(declaration("mesh_broadcast", "Execute a safe command in parallel across ALL online Wi-Fi devices (e.g. mute, flashlight_off, focus_mode, status).", "action", "target", "value", "risk"))
+
 
                             }
                         }

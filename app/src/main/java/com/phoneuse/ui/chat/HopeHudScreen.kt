@@ -71,6 +71,7 @@ import com.phoneuse.agent.resolveRevancedMusicPackage
 import com.phoneuse.app.AppGraph
 import com.phoneuse.live.LiveDialog
 import com.phoneuse.live.VoiceAuthEngine
+import com.phoneuse.mesh.WifiMeshEngine
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.glass.CoreOrbState
 import com.phoneuse.ui.glass.DeviceTilt
@@ -123,6 +124,8 @@ fun HopeHudScreen(
     val voiceLocked by VoiceAuthEngine.lockEnabled.collectAsState()
     val voiceEnrolled by VoiceAuthEngine.enrolled.collectAsState()
     val accessOn by PhoneUseAccessibilityService.connected.collectAsState()
+    val meshDevices by WifiMeshEngine.devices.collectAsState()
+    val meshOnline = meshDevices.count { it.online && !WifiMeshEngine.isSelfDevice(it) }
 
     var telemetry by remember { mutableStateOf(DirectActionEngine.readTelemetry(context)) }
     val ramHistory = remember { mutableStateListOf<Float>() }
@@ -154,6 +157,7 @@ fun HopeHudScreen(
     var workflowsOpen by remember { mutableStateOf(false) }
     var forgeOpen by remember { mutableStateOf(false) }
     var webIntelOpen by remember { mutableStateOf(false) }
+    var meshOpen by remember { mutableStateOf(false) }
     var directResultTitle by remember { mutableStateOf<String?>(null) }
     var directResultBody by remember { mutableStateOf("") }
     var quickCmd by remember { mutableStateOf("") }
@@ -451,8 +455,12 @@ fun HopeHudScreen(
                 InstrumentModuleCard(PuIcons.Bell, "PROACTIVE (F3)", "Suggestions", "${ProactiveEngine.enabledSourceCount()}/4 sources on", corner, tilt, Modifier.weight(1f)) { proactiveOpen = true }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                InstrumentModuleCard(PuIcons.Lock, "VOICE AUTH", "Speaker Lock", if (voiceLocked && voiceEnrolled) "Boss-only active" else "Not armed", corner, tilt, Modifier.weight(1f)) { voiceLockOpen = true }
+                InstrumentModuleCard(PuIcons.Phone, "WI-FI MESH", "Ecosystem", "$meshOnline/${meshDevices.size} devices online", corner, tilt, Modifier.weight(1f)) { meshOpen = true }
                 InstrumentModuleCard(PuIcons.Bolt, "FORGE", "UI & Modules", "${customFeatures.size} custom modules", corner, tilt, Modifier.weight(1f)) { forgeOpen = true }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                InstrumentModuleCard(PuIcons.Lock, "VOICE AUTH", "Speaker Lock", if (voiceLocked && voiceEnrolled) "Boss-only active" else "Not armed", corner, tilt, Modifier.weight(1f)) { voiceLockOpen = true }
+                InstrumentModuleCard(PuIcons.Lines, "DIRECT WEB", "Web & Calc", "Zero browser needed", corner, tilt, Modifier.weight(1f)) { webIntelOpen = true }
             }
         }
 
@@ -530,6 +538,7 @@ fun HopeHudScreen(
     if (workflowsOpen) BrainWorkflowsDialog { workflowsOpen = false }
     if (forgeOpen) FeatureForgeDialog { forgeOpen = false }
     if (webIntelOpen) WebIntelCalcDialog { webIntelOpen = false }
+    if (meshOpen) WifiMeshDialog { meshOpen = false }
     directResultTitle?.let { title ->
         Dialog(onDismissRequest = { directResultTitle = null }) {
             Column(

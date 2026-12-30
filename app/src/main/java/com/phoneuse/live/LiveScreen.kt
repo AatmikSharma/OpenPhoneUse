@@ -14,6 +14,7 @@ import com.phoneuse.agent.HopeMemoryStore
 import com.phoneuse.agent.ScreenDiffCache
 import com.phoneuse.agent.SensitiveDataFilter
 import com.phoneuse.agent.TaskLoopGuard
+import com.phoneuse.mesh.WifiMeshEngine
 import com.phoneuse.agent.OwnerProfile
 import com.phoneuse.agent.PhoneAccess
 import com.phoneuse.agent.SettleKind
@@ -508,6 +509,58 @@ internal class LiveScreen(
                 "list_custom_features" -> {
                     return FeatureForge.listFeaturesText()
                 }
+
+                // ---- Wi-Fi Ecosystem Multi-Device Control ----
+                "mesh_list_devices" -> {
+                    WifiMeshEngine.refreshKnownPeers()
+                    return WifiMeshEngine.formatDeviceList()
+                }
+                "mesh_read_screen" -> {
+                    val dev = (call.args["device"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val res = WifiMeshEngine.sendCommand(dev, "read_screen")
+                    return if (res.ok) res.output else "MESH_ERROR(${res.deviceName}): ${res.output}"
+                }
+                "mesh_command" -> {
+                    val dev = (call.args["device"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val act = (call.args["action"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val tgt = (call.args["target"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val v = (call.args["value"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val risk = (call.args["risk"] as? JsonPrimitive)?.content?.trim()?.lowercase() ?: "none"
+                    val isRisky = risk in setOf("money", "send", "delete", "security") ||
+                        WifiMeshEngine.isRiskyMeshCommand(act, tgt, v)
+                    var confirmed = false
+                    if (isRisky) {
+                        val cat = when (risk) {
+                            "money" -> RiskCategory.MONEY
+                            "send" -> RiskCategory.SEND
+                            "delete" -> RiskCategory.DELETE
+                            "security" -> RiskCategory.SECURITY
+                            else -> RiskCategory.CHANGE
+                        }
+                        confirmed = gate.confirm(cat, "Remote $act($tgt) on $dev")
+                        if (!confirmed) return "Declined by Boss. Do not retry."
+                    }
+                    if (dev.equals("all", ignoreCase = true) || dev.equals("all devices", ignoreCase = true)) {
+                        return WifiMeshEngine.broadcastCommand(act, tgt, v, userConfirmed = confirmed)
+                    }
+                    val res = WifiMeshEngine.sendCommand(dev, act, tgt, v, userConfirmed = confirmed)
+                    return "MESH_DEVICE=${res.deviceName} | OK=${res.ok} | MS=${res.elapsedMs} | SCREEN_CHANGED=${res.screenChanged} | OUTPUT=${res.output}"
+                }
+                "mesh_broadcast" -> {
+                    val act = (call.args["action"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val tgt = (call.args["target"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val v = (call.args["value"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                    val risk = (call.args["risk"] as? JsonPrimitive)?.content?.trim()?.lowercase() ?: "none"
+                    val isRisky = risk in setOf("money", "send", "delete", "security") ||
+                        WifiMeshEngine.isRiskyMeshCommand(act, tgt, v)
+                    var confirmed = false
+                    if (isRisky) {
+                        confirmed = gate.confirm(RiskCategory.CHANGE, "Broadcast $act($tgt) across ALL Wi-Fi devices")
+                        if (!confirmed) return "Declined by Boss. Do not retry."
+                    }
+                    return WifiMeshEngine.broadcastCommand(act, tgt, v, userConfirmed = confirmed)
+                }
+
                 "run_custom_feature" -> {
                     val name = (call.args["name"] as? JsonPrimitive)?.content?.trim().orEmpty()
                     val feat = FeatureForge.findFeature(name) ?: return "Custom feature '$name' not found.\n${FeatureForge.listFeaturesText()}"
