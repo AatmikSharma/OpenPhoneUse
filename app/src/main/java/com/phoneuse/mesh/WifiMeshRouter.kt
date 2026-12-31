@@ -82,9 +82,17 @@ object WifiMeshRouter {
 
         if (matchedDeviceName == null) return null
 
-        // 3. Strip the device phrase + Hindi/English prepositions to extract the clean inner command
-        var inner = text.replace(Regex("(?<![a-z0-9])${Regex.escape(matchedPhrase)}(?![a-z0-9])", RegexOption.IGNORE_CASE), " ")
-        inner = inner.replace(Regex("\\b(?:on|in|from|of|to|my|mere|meri|mera|pe|par|mein|me|ka|ki|ke|ko|se)\\b", RegexOption.IGNORE_CASE), " ")
+        // 3. Strip ONLY the device phrase and prepositions/postpositions directly adjacent to it
+        //    (so command words like "torch on" or "turn on" are never stripped!)
+        val escaped = Regex.escape(matchedPhrase)
+        val deviceWithPrep = Regex(
+            "(?:(?<![a-z0-9])(?:on|in|from|of|to)\\s+)?" +
+                "(?:(?<![a-z0-9])(?:my|mere|meri|mera)\\s+)?" +
+                "(?<![a-z0-9])$escaped(?![a-z0-9])" +
+                "(?:\\s+(?:pe|par|mein|me|ka|ki|ke|ko|se)(?![a-z0-9]))?",
+            RegexOption.IGNORE_CASE,
+        )
+        var inner = text.replace(deviceWithPrep, " ")
         inner = inner.replace(Regex("[,:]+"), " ").replace(Regex("\\s+"), " ").trim()
         if (inner.isBlank()) {
             return ParsedMeshCommand(matchedDeviceName, isBroadcast, action = "status", target = "", rawInnerCommand = text)
