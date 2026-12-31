@@ -49,14 +49,31 @@ import kotlinx.coroutines.withTimeoutOrNull
 class LiveService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
+    @Volatile private var activePanel: LivePanel? = null
 
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) {
-            job?.cancel()
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            STOP -> {
+                job?.cancel()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            SHOW_ORB -> {
+                activePanel?.let { p ->
+                    p.dockHidden.value = false
+                    p.dockExpanded.value = false
+                }
+                return START_STICKY
+            }
+            HIDE_ORB -> {
+                activePanel?.let { p ->
+                    p.dockExpanded.value = false
+                    p.dockHidden.value = true
+                }
+                return START_STICKY
+            }
         }
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val foreground = ForegroundStart.start(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, allowed = mic)
@@ -71,6 +88,7 @@ class LiveService : Service() {
         val handsFree = control && (intent?.getBooleanExtra(HANDS_FREE, true) ?: true)
         val shareScreen = intent?.getBooleanExtra(SHARE_SCREEN, false) == true
         val panel = LivePanel(control = control, handsFree = handsFree, initialScreenShare = shareScreen)
+        activePanel = panel
         val live = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 session(panel)
@@ -84,6 +102,7 @@ class LiveService : Service() {
                     ),
                 )
             } finally {
+                activePanel = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -191,6 +210,13 @@ class LiveService : Service() {
                                 onTranscript = { role, text ->
                                     HopeMemoryStore.recordTurn("LIVE", role, text)
                                     if (role == "BOSS") {
+                                        val lowerCmd = text.lowercase()
+                                        if (lowerCmd.contains("hide orb") || lowerCmd.contains("hide dock") || lowerCmd.contains("orb hatao") || lowerCmd.contains("dock hatao")) {
+                                            panel.dockExpanded.value = false
+                                            panel.dockHidden.value = true
+                                        } else if (lowerCmd.contains("show orb") || lowerCmd.contains("show dock") || lowerCmd.contains("orb dikhao") || lowerCmd.contains("dock dikhao")) {
+                                            panel.dockHidden.value = false
+                                        }
                                         AdaptiveBrain.recordCommand(text)
                                         EmotionEngine.processBossMessage(text)?.let { cue ->
                                             panel.instructions.trySend(cue)
@@ -298,11 +324,18 @@ class LiveService : Service() {
             Intent(this, LiveService::class.java).setAction(STOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
+        val showOrb = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, LiveService::class.java).setAction(SHOW_ORB),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
         return Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_stat_phoneuse)
             .setContentTitle("HOPE Live")
-            .setContentText(tr("Active in background — tap Stop anytime", "백그라운드 실행 중 — 언제든 종료"))
+            .setContentText(tr("Active — tap Show Orb or Stop anytime", "실행 중 — 오브 표시 또는 종료"))
             .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, tr("Show Orb", "오브 표시"), showOrb).build())
             .addAction(Notification.Action.Builder(null, tr("Stop", "종료"), stop).build())
             .build()
     }
@@ -321,6 +354,8 @@ class LiveService : Service() {
         const val HANDS_FREE = "hands_free"
         const val SHARE_SCREEN = "share_screen"
         private const val STOP = "com.phoneuse.live.STOP"
+        private const val SHOW_ORB = "com.phoneuse.live.SHOW_ORB"
+        private const val HIDE_ORB = "com.phoneuse.live.HIDE_ORB"
         private const val NOTIFICATION_ID = 0x5012
     }
 }

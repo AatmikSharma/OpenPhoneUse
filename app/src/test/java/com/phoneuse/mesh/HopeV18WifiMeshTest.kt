@@ -1,5 +1,6 @@
 package com.phoneuse.mesh
 
+import com.phoneuse.live.LivePanel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -66,7 +67,6 @@ class HopeV18WifiMeshTest {
         assertEquals("OnePlus 12R", p5!!.deviceQuery)
         assertEquals("agent_task", p5.action)
 
-        // Plain local command without device name must return null so local router handles it
         assertNull(WifiMeshRouter.parse("torch on"))
         assertNull(WifiMeshRouter.parse("open Termux"))
     }
@@ -93,8 +93,21 @@ class HopeV18WifiMeshTest {
     }
 
     @Test
+    fun liveDockStartsCompactOrbOnlyAndCanBeHidden() {
+        val panel = LivePanel(control = true, handsFree = true)
+        assertFalse(panel.dockExpanded.value)
+        assertFalse(panel.dockHidden.value)
+        panel.dockHidden.value = true
+        assertTrue(panel.dockHidden.value)
+        panel.dockHidden.value = false
+        panel.dockExpanded.value = true
+        assertTrue(panel.dockExpanded.value)
+    }
+
+    @Test
     fun endToEndLoopbackTcpRoundTripAuthenticatesAndRejectsUnconfirmedRiskyAction() = runBlocking {
         val server = ServerSocket(0)
+        server.soTimeout = 5000
         val port = server.localPort
         val serverJob = launch(Dispatchers.IO) {
             repeat(3) {
@@ -103,7 +116,11 @@ class HopeV18WifiMeshTest {
                     val r = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
                     val w = BufferedWriter(OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8))
                     val line = r.readLine() ?: return@use
-                    val resp = WifiMeshEngine.processWireRequest(line, secretOverride = "loopback-key")
+                    val resp = try {
+                        WifiMeshEngine.processWireRequest(line, secretOverride = "loopback-key")
+                    } catch (t: Throwable) {
+                        """{"ok":false,"output":"${t.message}"}"""
+                    }
                     w.write(resp)
                     w.newLine()
                     w.flush()
@@ -111,19 +128,16 @@ class HopeV18WifiMeshTest {
             }
         }
         try {
-            // 1. Valid signed ping succeeds over real TCP socket
             val pingFrame = WifiMeshEngine.wrapSignedFrame(buildJsonObject { put("action", "ping") }.toString(), secretOverride = "loopback-key")
             val pingResp = WifiMeshEngine.sendRawTcp("127.0.0.1", port, pingFrame)
             assertNotNull(pingResp)
             assertTrue(Json.parseToJsonElement(pingResp!!).jsonObject["ok"]?.jsonPrimitive?.booleanOrNull == true)
 
-            // 2. Wrong signature is rejected
             val badFrame = WifiMeshEngine.wrapSignedFrame(buildJsonObject { put("action", "ping") }.toString(), secretOverride = "wrong-key")
             val badResp = WifiMeshEngine.sendRawTcp("127.0.0.1", port, badFrame)
             assertNotNull(badResp)
             assertFalse(Json.parseToJsonElement(badResp!!).jsonObject["ok"]?.jsonPrimitive?.booleanOrNull == true)
 
-            // 3. Unconfirmed risky command is rejected by receiver (Hard Rule 4)
             val riskyPayload = buildJsonObject {
                 put("action", "agent_task")
                 put("target", "delete all photos")

@@ -14,6 +14,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -166,13 +167,13 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         borderParams = gp
 
         val dp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            if (live != null) WindowManager.LayoutParams.WRAP_CONTENT else WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             DOCK_BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = dockGravity
+            gravity = if (live != null) (dockGravity or Gravity.END) else dockGravity
             @Suppress("DEPRECATION") // the replacement (setFitInsetsTypes) does not cover IME resizing on API 30
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             title = "HOPE dock"
@@ -182,9 +183,19 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         panelDraft = draft
         val dockView = composeView {
             if (live != null) {
+                val liveExpanded by live.dockExpanded.collectAsState()
+                val liveHidden by live.dockHidden.collectAsState()
+                val liveEditing by live.editing.collectAsState()
+                val liveProposal by live.proposal.collectAsState()
+                val fullWidth = liveExpanded || liveEditing || liveProposal != null
+                LaunchedEffect(fullWidth, liveHidden, dockAtTop) {
+                    dp.width = if (fullWidth) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT
+                    dp.gravity = if (fullWidth) dockGravity else (dockGravity or Gravity.END)
+                    applyState()
+                }
                 LiveDock(live, dockAtTop, stop = { onStop() }, focus = ::setInputFocusable) {
                     dockAtTop = !dockAtTop
-                    dp.gravity = dockGravity
+                    dp.gravity = if (fullWidth) dockGravity else (dockGravity or Gravity.END)
                     applyState()
                 }
                 return@composeView
@@ -420,9 +431,10 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     }
 
     internal fun isInDock(x: Int, y: Int): Boolean {
-
+        val lp = livePanel
+        if (lp != null && lp.dockHidden.value && lp.proposal.value == null && !lp.editing.value) return false
         val d = dock ?: return false
-        if (d.visibility != View.VISIBLE) return false
+        if (d.visibility != View.VISIBLE || d.alpha == 0f) return false
         val loc = IntArray(2)
         d.getLocationOnScreen(loc)
         return Rect(loc[0], loc[1], loc[0] + d.width, loc[1] + d.height).contains(x, y)
@@ -543,7 +555,9 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         dock?.let { v ->
             val p = dockParams ?: return@let
             p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, !inputFocusable)
-            val dockHidden = dockHideDepth > 0 || listening
+            val lp = livePanel
+            val liveUserHidden = lp != null && lp.dockHidden.value && lp.proposal.value == null && !lp.editing.value
+            val dockHidden = dockHideDepth > 0 || listening || liveUserHidden
             p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, dockHidden)
             // Hidden by alpha, not visibility, like the border: it keeps drawing, so its frame commit comes promptly.
             v.alpha = if (captureDepth > 0 || dockHidden) 0f else 1f

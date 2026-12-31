@@ -157,7 +157,7 @@ fun WifiMeshDialog(onDismiss: () -> Unit) {
 
             // Device Cards (Moto Pad 60 Neo, OnePlus 12R, POCO C61 + discovered peers)
             for (dev in devices) {
-                val isSelf = WifiMeshEngine.isSelfDevice(dev)
+                val isSelf = WifiMeshEngine.isSelfDevice(dev, localIp, localName)
                 Column(
                     Modifier
                         .fillMaxWidth()

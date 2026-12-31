@@ -125,7 +125,9 @@ fun HopeHudScreen(
     val voiceEnrolled by VoiceAuthEngine.enrolled.collectAsState()
     val accessOn by PhoneUseAccessibilityService.connected.collectAsState()
     val meshDevices by WifiMeshEngine.devices.collectAsState()
-    val meshOnline = meshDevices.count { it.online && !WifiMeshEngine.isSelfDevice(it) }
+    val meshIp by WifiMeshEngine.localIp.collectAsState()
+    val meshName by WifiMeshEngine.localDeviceName.collectAsState()
+    val meshOnline = meshDevices.count { it.online && !WifiMeshEngine.isSelfDevice(it, meshIp, meshName) }
 
     var telemetry by remember { mutableStateOf(DirectActionEngine.readTelemetry(context)) }
     val ramHistory = remember { mutableStateListOf<Float>() }

@@ -167,6 +167,7 @@ object WifiMeshRouter {
         rawText: String,
         confirmRisk: suspend (RiskCategory, String) -> Boolean,
     ): String? {
+        if (!WifiMeshEngine.isInitialized()) return null
         val cmd = parse(rawText) ?: return null
         if (cmd.action == "list") {
             WifiMeshEngine.refreshKnownPeers()

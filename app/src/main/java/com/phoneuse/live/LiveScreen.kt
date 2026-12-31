@@ -81,6 +81,10 @@ internal class LivePanel(
     val stepCount = MutableStateFlow(0)
     val activeApp = MutableStateFlow("")
     val teachingName = MutableStateFlow<String?>(null)
+    /** Starts collapsed to JUST the compact floating 3D Orb so it never blocks apps! */
+    val dockExpanded = MutableStateFlow(false)
+    /** Boss can completely hide the floating Orb anytime while Live stays active in background. */
+    val dockHidden = MutableStateFlow(false)
 }
 
 internal data class LiveStep(

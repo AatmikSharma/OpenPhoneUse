@@ -11,7 +11,9 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -250,8 +252,16 @@ internal fun LiveDialog(close: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus: (Boolean) -> Unit, move: () -> Unit) {
+internal fun LiveDock(
+    panel: LivePanel,
+    atTop: Boolean,
+    stop: () -> Unit,
+    focus: (Boolean) -> Unit,
+    move: () -> Unit,
+) {
+    val context = LocalContext.current
     val status by panel.status.collectAsState()
     val mic by panel.mic.collectAsState()
     val editing by panel.editing.collectAsState()
@@ -265,42 +275,120 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
     val sharingScreen by panel.sharingScreen.collectAsState()
     val audioRoute by panel.audioRoute.collectAsState()
     val hasError by panel.hasError.collectAsState()
+    val expanded by panel.dockExpanded.collectAsState()
+    val hidden by panel.dockHidden.collectAsState()
+    val proposal by panel.proposal.collectAsState()
     var draft by remember { mutableStateOf("") }
+
     fun edit(value: Boolean) {
         panel.editing.value = value
+        if (value) {
+            panel.dockHidden.value = false
+            panel.dockExpanded.value = true
+        }
         focus(value)
     }
-    val proposal by panel.proposal.collectAsState()
-    val shape = RoundedCornerShape(24.dp)
+
+    fun hideOrbCompletely() {
+        edit(false)
+        panel.dockExpanded.value = false
+        panel.dockHidden.value = true
+        Toast.makeText(
+            context,
+            tr("HOPE Orb hidden — tap 'Show Orb' in notification anytime", "HOPE 오브를 숨겼어요 · 알림에서 다시 열 수 있어요"),
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    // If Boss explicitly hid the Orb and there is no mandatory confirmation card, draw nothing!
+    if (hidden && proposal == null && !editing) return
+
+    val dockOrbState = when {
+        hasError -> CoreOrbState.ERROR
+        proposal != null -> CoreOrbState.CONFIRMING
+        stepCount > 0 -> CoreOrbState.ACTING
+        speaking -> CoreOrbState.SPEAKING
+        mic && level > 0.08f -> CoreOrbState.LISTENING
+        else -> CoreOrbState.IDLE
+    }
+
+    val showFullBar = expanded || editing || proposal != null
+
+    // COMPACT ORB-ONLY MODE (Default): ONLY the floating 3D Orb in the corner — zero wide bar blocking apps!
+    // Tap Orb = expand controls | Long-press Orb = hide completely off-screen.
+    if (!showFullBar) {
+        Box(
+            Modifier.padding(10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        role = Role.Button,
+                        onClickLabel = tr("Expand HOPE controls", "HOPE 컨트롤 펼치기"),
+                        onClick = { panel.dockExpanded.value = true },
+                        onLongClickLabel = tr("Hide HOPE Orb", "HOPE 오브 숨기기"),
+                        onLongClick = { hideOrbCompletely() },
+                    )
+                    .padding(2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                HoloCoreOrb(
+                    size = 50.dp,
+                    voiceLevel = if (mic) level else 0f,
+                    orbState = dockOrbState,
+                    dense = false,
+                )
+                // Tiny amber dot on top-right edge only when screen sharing is active
+                if (sharingScreen) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(3.dp)
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(pu.accent)
+                            .border(1.dp, Color.Black, CircleShape),
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    // EXPANDED LIVE DOCK (Opened on tap of Orb, during typing, or for mandatory Hard Rule 4 confirmation)
+    val shape = RoundedCornerShape(22.dp)
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         Column(
             Modifier
                 .widthIn(max = 540.dp)
                 .fillMaxWidth()
                 .animateContentSize(LiquidSpring.merge())
-                .liquidGlass(shape = shape, cornerRadius = 24.dp, elevated = true)
+                .liquidGlass(shape = shape, cornerRadius = 22.dp, elevated = true)
                 .hudCorners(length = 8.dp, strokeWidth = 1.dp)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val dockOrbState = when {
-                    hasError -> CoreOrbState.ERROR
-                    proposal != null -> CoreOrbState.CONFIRMING
-                    stepCount > 0 -> CoreOrbState.ACTING
-                    speaking -> CoreOrbState.SPEAKING
-                    mic && level > 0.08f -> CoreOrbState.LISTENING
-                    else -> CoreOrbState.IDLE
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) {
+                            if (proposal == null && !editing) panel.dockExpanded.value = false
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    HoloCoreOrb(
+                        size = 42.dp,
+                        voiceLevel = if (mic) level else 0f,
+                        orbState = dockOrbState,
+                        dense = false,
+                    )
                 }
-                HoloCoreOrb(
-                    size = 42.dp,
-                    voiceLevel = if (mic) level else 0f,
-                    orbState = dockOrbState,
-                    dense = false,
-                )
                 Column(Modifier.weight(1f)) {
                     val stateTag = when {
-                        teachingName != null -> "HOPE // REC: ${teachingName!!.uppercase()}"
+                        teachingName != null -> "HOPE // REC: ${teachingName!!.uppercase(Locale.US)}"
                         voiceLocked && !voiceAuthOk -> "HOPE // VOICE LOCKED"
                         !mic -> "HOPE // MUTED"
                         speaking -> "HOPE // SPEAKING"
@@ -311,7 +399,7 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
                         stateTag,
                         fontFamily = PuMono,
                         color = pu.text,
-                        fontSize = 12.5.sp,
+                        fontSize = 12.sp,
                         letterSpacing = 0.8.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -324,7 +412,7 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
                         color = pu.textSub,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         lineHeight = 14.sp,
                     )
                 }
@@ -346,7 +434,54 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
                     tint = if (sharingScreen) pu.accent else pu.textSub,
                 )
                 IconBtn(if (atTop) PuIcons.ChevronDown else PuIcons.ChevronUp, tr("Move bar", "위치 이동"), move)
-                PuButton(tr("Stop", "종료"), stop, kind = ButtonKind.DANGER, height = 40.dp, fontSize = 13)
+                PuButton(tr("Stop", "종료"), stop, kind = ButtonKind.DANGER, height = 38.dp, fontSize = 12)
+            }
+            // Compact Minimize-to-Orb & Hide-Completely strip (always 1 tap away!)
+            if (proposal == null) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "ORB ONLY",
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(pu.sunken)
+                            .border(1.dp, pu.line, RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button) {
+                                edit(false)
+                                panel.dockExpanded.value = false
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        fontFamily = PuMono,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = pu.text,
+                    )
+                    Text(
+                        "HIDE ORB",
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(pu.sunken)
+                            .border(1.dp, pu.line, RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button) { hideOrbCompletely() }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        fontFamily = PuMono,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = pu.accentText,
+                    )
+                    Text(
+                        "AUDIO:$audioRoute",
+                        Modifier.weight(1f),
+                        fontFamily = PuMono,
+                        fontSize = 9.5.sp,
+                        color = pu.textSub,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (sharingScreen) {
                 Row(
@@ -390,6 +525,7 @@ internal fun LiveDock(panel: LivePanel, atTop: Boolean, stop: () -> Unit, focus:
                         draft = ""
                         keyboard?.hide()
                         edit(false)
+                        panel.dockExpanded.value = false
                     }
                 }
                 LaunchedEffect(Unit) {

@@ -178,8 +178,14 @@ object WifiMeshEngine {
         }
     }
 
+    fun isInitialized(): Boolean = appContext != null
+
+    private fun safeDeviceModel(): String = runCatching {
+        "${Build.MANUFACTURER.orEmpty()} ${Build.MODEL.orEmpty()}".trim()
+    }.getOrDefault("")
+
     fun detectLocalFriendlyName(): String {
-        val raw = "${Build.MANUFACTURER.orEmpty()} ${Build.MODEL.orEmpty()}".trim()
+        val raw = safeDeviceModel()
         val l = raw.lowercase(Locale.US)
         return when {
             "motopad" in l || ("moto" in l && "60" in l) || "pad 60" in l -> "Moto Pad 60 Neo"
@@ -221,12 +227,8 @@ object WifiMeshEngine {
 
     fun onlineCount(): Int = _devices.value.count { it.online && !isSelfDevice(it) }
 
-    fun isSelfDevice(dev: MeshDevice): Boolean {
-        val myIp = _localIp.value
-        val myName = _localDeviceName.value
-        return (myIp.isNotBlank() && dev.ip == myIp) ||
-            dev.name.equals(myName, ignoreCase = true)
-    }
+    fun isSelfDevice(dev: MeshDevice, myIp: String = _localIp.value, myName: String = _localDeviceName.value): Boolean =
+        (myIp.isNotBlank() && dev.ip == myIp) || dev.name.equals(myName, ignoreCase = true)
 
     /** Manually pins or updates a device's IP (zero-latency fallback if router blocks UDP broadcast). */
     fun upsertDevice(name: String, ip: String, port: Int = DEFAULT_TCP_PORT): MeshDevice {
@@ -485,21 +487,36 @@ object WifiMeshEngine {
 
     private suspend fun buildPingPayloadJson(): String {
         val ctx = appContext
-        val t = ctx?.let { runCatching { DirectActionEngine.readTelemetry(it) }.getOrNull() }
+        if (ctx == null) {
+            return buildJsonObject {
+                put("ok", true)
+                put("device", _localDeviceName.value)
+                put("model", "JVM-Test")
+                put("ip", "127.0.0.1")
+                put("port", DEFAULT_TCP_PORT)
+                put("batteryPct", -1)
+                put("charging", false)
+                put("ramUsedPct", -1)
+                put("accessibilityOn", false)
+                put("foregroundApp", "")
+            }.toString()
+        }
+        val t = runCatching { DirectActionEngine.readTelemetry(ctx) }.getOrNull()
         val fg = runCatching {
             PhoneUseAccessibilityService.instance?.controller?.confirmationSnapshot()?.packageName?.substringAfterLast('.')
         }.getOrNull().orEmpty()
+        val accOn = runCatching { PhoneUseAccessibilityService.connected.value }.getOrDefault(false)
         val myIp = detectLocalWifiIp().orEmpty().also { if (it.isNotBlank()) _localIp.value = it }
         return buildJsonObject {
             put("ok", true)
             put("device", _localDeviceName.value)
-            put("model", "${Build.MANUFACTURER.orEmpty()} ${Build.MODEL.orEmpty()}".trim())
+            put("model", safeDeviceModel())
             put("ip", myIp)
             put("port", DEFAULT_TCP_PORT)
             put("batteryPct", t?.batteryPct ?: -1)
             put("charging", t?.charging ?: false)
             put("ramUsedPct", t?.ramUsedPct ?: -1)
-            put("accessibilityOn", PhoneUseAccessibilityService.connected.value)
+            put("accessibilityOn", accOn)
             put("foregroundApp", fg)
         }.toString()
     }
@@ -519,7 +536,7 @@ object WifiMeshEngine {
             val replyPayload = buildJsonObject {
                 put("type", "ANNOUNCE")
                 put("name", _localDeviceName.value)
-                put("model", "${Build.MANUFACTURER.orEmpty()} ${Build.MODEL.orEmpty()}".trim())
+                put("model", safeDeviceModel())
                 put("port", DEFAULT_TCP_PORT)
             }.toString()
             val frame = wrapSignedFrame(replyPayload).toByteArray(Charsets.UTF_8)
@@ -1091,6 +1108,7 @@ object WifiMeshEngine {
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun setTorchLocal(ctx: Context, on: Boolean): Triple<Boolean, String, Boolean> {
         val cm = ctx.getSystemService(CameraManager::class.java)
             ?: return Triple(false, "Flashlight unavailable.", false)
