@@ -38,6 +38,7 @@ import com.phoneuse.agent.FailureLearningEngine
 import com.phoneuse.agent.HopeMemoryStore
 import com.phoneuse.agent.VisualBriefingEngine
 import com.phoneuse.agent.WebAppManualEngine
+import com.phoneuse.live.LiveDialog
 import com.phoneuse.mesh.WifiMeshEngine
 import com.phoneuse.ui.glass.AccordionTile
 import com.phoneuse.ui.glass.ConfirmSuccessMorphCard
@@ -65,17 +66,16 @@ import kotlinx.coroutines.launch
 
 /**
  * HOPE v21 Rebuilt 120 FPS Command HUD Screen.
- * Mounts all 10 Video-1 High-Craft UI effects, Video-2 JARVIS Spatial Camera + 3D Earth HUD,
- * Video-3 In-App Humanoid Live Stage, Echo Music direct control, 14-Connector Power Deck,
- * Wi-Fi Mesh telemetry, Failure Guard, and Google Web Intel.
+ * Exact v19 parameter signature matching MainActivity.kt:
+ * (setup, onSendToChat, onOpenChat, onOpenSettings, onSetupAccessibility, modifier)
  */
 @Composable
 fun HopeHudScreen(
     setup: SetupNeeds,
-    onSend: (String) -> Unit,
+    onSendToChat: (String) -> Unit,
+    onOpenChat: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenLive: () -> Unit,
-    onOpenDrawer: () -> Unit,
+    onSetupAccessibility: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = pu
@@ -90,6 +90,7 @@ fun HopeHudScreen(
     var showMeshDialog by remember { mutableStateOf(false) }
     var showJarvisCameraHud by remember { mutableStateOf(false) }
     var showInAppHumanoidLive by remember { mutableStateOf(false) }
+    var showLiveDialog by remember { mutableStateOf(false) }
     var showConfirmPreview by remember { mutableStateOf(false) }
     var gooeyMerged by remember { mutableStateOf(false) }
     var isSearching by remember { mutableStateOf(false) }
@@ -119,13 +120,13 @@ fun HopeHudScreen(
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Top bar: Menu, Dynamic Status Pill, ECO/STILL, Settings
+            // Top bar: Chat, Dynamic Status Pill, ECO/STILL, Settings
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                InstrumentPill(label = "MENU", active = false, onClick = onOpenDrawer)
+                InstrumentPill(label = "CHAT", active = false, onClick = onOpenChat)
                 DynamicDotStatusPill(
                     label = if (isSearching) "Searching..." else statusBanner,
                     searching = isSearching,
@@ -149,7 +150,9 @@ fun HopeHudScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .liquidGlass(cornerRadius = 18.dp, elevated = true, amber = true, tilt = tilt)
-                        .clickable(onClick = onOpenSettings)
+                        .clickable {
+                            if (setup.accessibility) onSetupAccessibility() else onOpenSettings()
+                        }
                         .padding(14.dp),
                 ) {
                     val missing = buildList {
@@ -194,7 +197,6 @@ fun HopeHudScreen(
                     )
                 }
 
-                // Bottom-left Morphing Create Menu + Bottom-right JARVIS Spatial Camera HUD pill
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -217,7 +219,7 @@ fun HopeHudScreen(
                 }
             }
 
-            // Voice Aurora Glow Bar (Video 1 Effect #2)
+            // Voice Aurora Glow Bar
             VoiceAuroraGlowCard(
                 caption = "Ask HOPE anything — Google Intel, Echo Music, 14 Connectors, or LAN Mesh",
                 modeLabel = "HOPE (auto · 14 connectors)",
@@ -225,7 +227,7 @@ fun HopeHudScreen(
                 onCloseClick = { showConfirmPreview = !showConfirmPreview },
             )
 
-            // Video 1 Effect #3: Expanding App Mastery Accordion (Echo Music, Instagram, Chrome/Google, HyperOS 2)
+            // Expanding App Mastery Accordion
             HopeModuleAccordion(
                 tiles = accordionTiles,
                 onSelect = { tile ->
@@ -262,7 +264,7 @@ fun HopeHudScreen(
                 },
             )
 
-            // 14-Connector Power Strip (100% visibility & instant invocation)
+            // 14-Connector Power Strip
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -278,7 +280,7 @@ fun HopeHudScreen(
                     )
                     MorphingCreateMenu(
                         items = listOf(
-                            "Echo Music Play" to { onSend("Play trending songs on Echo Music") },
+                            "Echo Music Play" to { onSendToChat("Play trending songs on Echo Music") },
                             "Google Web Search" to {
                                 scope.launch {
                                     isSearching = true
@@ -286,7 +288,7 @@ fun HopeHudScreen(
                                     isSearching = false
                                 }
                             },
-                            "Failure Guard ($lessonCount)" to { onSend("Show my failure guard lessons") },
+                            "Failure Guard ($lessonCount)" to { onSendToChat("Show my failure guard lessons") },
                             "JARVIS Camera HUD" to { showJarvisCameraHud = true },
                         ),
                     )
@@ -302,7 +304,7 @@ fun HopeHudScreen(
                         InstrumentPill(
                             label = slot.name.uppercase(),
                             active = slot.category == "GOOGLE" || slot.category == "MCP",
-                            onClick = { onSend(slot.quickPrompt) },
+                            onClick = { onSendToChat(slot.quickPrompt) },
                         )
                     }
                 }
@@ -351,13 +353,13 @@ fun HopeHudScreen(
                 }
             }
 
-            // Elastic Compare Slider (Video 1 Effect #8)
+            // Elastic Compare Slider
             ElasticPerformanceSlider(
                 leftTitle = "LOCAL FAST ROUTE (<2ms)",
                 rightTitle = "CLOUD + 14 CONNECTORS",
             )
 
-            // Confirm -> Success Morph Preview (Video 1 Effect #10)
+            // Confirm -> Success Morph Preview
             if (showConfirmPreview) {
                 ConfirmSuccessMorphCard(
                     title = "Echo Music + Mesh Sync",
@@ -382,7 +384,7 @@ fun HopeHudScreen(
                 onDismiss = { showJarvisCameraHud = false },
                 onRequestCommand = { cmd ->
                     showJarvisCameraHud = false
-                    onSend(cmd)
+                    onSendToChat(cmd)
                 },
             )
         }
@@ -393,10 +395,14 @@ fun HopeHudScreen(
                 statusText = "HOPE LIVE · READY",
                 onStartLiveSession = {
                     showInAppHumanoidLive = false
-                    onOpenLive()
+                    showLiveDialog = true
                 },
                 onDismiss = { showInAppHumanoidLive = false },
             )
+        }
+
+        if (showLiveDialog) {
+            LiveDialog(onDismiss = { showLiveDialog = false })
         }
 
         HolographicBriefingOverlay(

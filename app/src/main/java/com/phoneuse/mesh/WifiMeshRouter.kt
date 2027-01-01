@@ -21,7 +21,13 @@ object WifiMeshRouter {
 
     fun classifyRisk(command: String): RiskCategory {
         val lower = command.lowercase(Locale.ROOT)
-        return if (WifiMeshEngine.isRiskyMeshCommand(lower)) RiskCategory.HIGH else RiskCategory.LOW
+        return when {
+            listOf("delete", "wipe", "factory", "format", "remove").any { it in lower } -> RiskCategory.DELETE
+            listOf("pay", "transfer", "upi", "bank", "money", "buy").any { it in lower } -> RiskCategory.MONEY
+            listOf("password", "otp", "pin", "lock", "unlock", "root").any { it in lower } -> RiskCategory.SECURITY
+            listOf("send", "message", "mail", "sms", "call", "post").any { it in lower } -> RiskCategory.SEND
+            else -> RiskCategory.CHANGE
+        }
     }
 
     fun parse(
@@ -84,15 +90,30 @@ object WifiMeshRouter {
             WifiMeshEngine.refreshKnownPeers()
             return@withContext WifiMeshEngine.formatDeviceList()
         }
-        val risk = classifyRisk(text)
-        if (risk == RiskCategory.HIGH && confirmGate != null) {
+        val risky = WifiMeshEngine.isRiskyMeshCommand(parsed.action, parsed.target, parsed.value) ||
+            WifiMeshEngine.isRiskyMeshCommand(text)
+        var userConfirmed = false
+        if (risky && confirmGate != null) {
+            val risk = classifyRisk(text)
             val allowed = confirmGate(risk, "Run '${parsed.rawInnerCommand}' on ${parsed.deviceQuery}?")
             if (!allowed) return@withContext "Cancelled LAN mesh command."
+            userConfirmed = true
         }
         if (parsed.isBroadcast) {
-            return@withContext WifiMeshEngine.broadcastCommand(parsed.action, parsed.target, parsed.value)
+            return@withContext WifiMeshEngine.broadcastCommand(
+                action = parsed.action,
+                target = parsed.target,
+                value = parsed.value,
+                userConfirmed = userConfirmed,
+            )
         }
-        val res = WifiMeshEngine.sendCommand(parsed.deviceQuery, parsed.action, parsed.target, parsed.value)
+        val res = WifiMeshEngine.sendCommand(
+            deviceQuery = parsed.deviceQuery,
+            action = parsed.action,
+            target = parsed.target,
+            value = parsed.value,
+            userConfirmed = userConfirmed,
+        )
         "${res.deviceName}: ${res.output} (${res.elapsedMs}ms)"
     }
 
