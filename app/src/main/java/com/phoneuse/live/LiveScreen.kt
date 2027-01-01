@@ -1200,7 +1200,7 @@ internal class LiveScreen(
     private suspend fun playMusicRevanced(query: String): String {
         val apps = device.installedApps()
         val pkg = resolveRevancedMusicPackage(apps)
-            ?: return "YouTube Music ReVanced was not found in installed apps. Use list_apps to check its exact package."
+            ?: return "Echo Music was not found in installed apps. Use list_apps to check its exact package."
         val beforeFp = ScreenFingerprint.of(last ?: device.snapshot())
         AdaptiveBrain.recordToolUse("play_music", OwnerProfile.MUSIC_APP_NAME)
         recordStepForLearning("open_app", OwnerProfile.MUSIC_APP_NAME)
@@ -1208,15 +1208,15 @@ internal class LiveScreen(
 
         val ctx = appContext
         if (query.isNotBlank() && ctx != null) {
-            // Try direct instant playback intent first (plays song directly in YouTube Music ReVanced!)
+            // Try direct instant playback intent first (plays song directly in Echo Music!)
             if (DirectActionEngine.triggerDirectRevancedPlayIntent(ctx, pkg, query)) {
                 device.settleQuick(null, SettleKind.APP)
                 return buildVerifiedHandsFreeResponse(
-                    "play_music_direct('$query' on YouTube Music ReVanced)",
+                    "play_music_direct('$query' on Echo Music)",
                     query,
                     beforeFp,
                     ActionFact.AppVisible,
-                    "Triggered direct YouTube Music ReVanced playback for '$query'. Verify audio/play state.",
+                    "Triggered direct Echo Music playback for '$query'. Verify audio/play state.",
                 )
             }
             val encoded = URLEncoder.encode(query, "UTF-8")
@@ -1231,24 +1231,24 @@ internal class LiveScreen(
             if (launchedDirect) {
                 device.settleQuick(null, SettleKind.APP)
                 return buildVerifiedHandsFreeResponse(
-                    "play_music('$query' in YouTube Music ReVanced)",
+                    "play_music('$query' in Echo Music)",
                     query,
                     beforeFp,
                     ActionFact.AppVisible,
-                    "Opened YouTube Music ReVanced search for '$query'. Tap the top song/Play button if not playing yet.",
+                    "Opened Echo Music search for '$query'. Tap the top song/Play button if not playing yet.",
                 )
             }
         }
 
         val ok = device.launchApp(pkg, fresh = false)
-        if (!ok) return "Failed to launch YouTube Music ReVanced ($pkg)."
+        if (!ok) return "Failed to launch Echo Music ($pkg)."
         device.settleQuick(null, SettleKind.APP)
         return buildVerifiedHandsFreeResponse(
             "play_music($pkg)",
             OwnerProfile.MUSIC_APP_NAME,
             beforeFp,
             ActionFact.AppVisible,
-            "Opened YouTube Music ReVanced ($pkg).",
+            "Opened Echo Music ($pkg).",
         )
     }
 

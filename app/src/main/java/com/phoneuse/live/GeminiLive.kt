@@ -143,7 +143,7 @@ internal object LiveProtocol {
                                 add(declaration("long_press", "Long-press at normalized coordinates x,y (0..1000).", "x", "y", "risk"))
                                 add(declaration("pinch_zoom", "Pinch to zoom in (zoom_in=true) or zoom out (zoom_in=false) at normalized x,y.", "x", "y", "zoom_in"))
                                 add(declaration("type_in_field", "Type text into an editable field matched by its visible label/hint (or active box) and optionally submit.", "target", "text", "submit", "risk"))
-                                add(declaration("play_music", "Open YouTube Music ReVanced (strictly) and search/play a song or artist immediately.", "query"))
+                                add(declaration("play_music", "Open Echo Music (strictly) and search/play a song or artist immediately.", "query"))
                                 add(declaration("press_key", "Press any Android system key: back, home, recents, notifications, or quick_settings.", "key"))
                                 add(declaration("close_app", "Leave the current foreground app immediately and go to Home."))
                                 add(declaration("open_uri", "Open any URL, deep link, or Android Settings panel (e.g. android.settings.WIFI_SETTINGS).", "uri"))
