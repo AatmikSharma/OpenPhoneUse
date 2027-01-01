@@ -54,6 +54,19 @@ class LiveService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        /*HOPE_V22_GUARD*/
+        val _hopeAction = intent?.action
+        if (_hopeAction != STOP && _hopeAction != HIDE_ORB && _hopeAction != SHOW_ORB) {
+            if (intent?.hasExtra(HopeLiveBridge.EXTRA_IN_APP_ONLY) == true) {
+                HopeLiveBridge.setInAppOnly(intent.getBooleanExtra(HopeLiveBridge.EXTRA_IN_APP_ONLY, true))
+            }
+            if (!HopeLiveBridge.hasRecordAudioPermission(this)) {
+                HopeLiveBridge.reportError("Grant microphone permission to start HOPE Live.")
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+
         when (intent?.action) {
             STOP -> {
                 job?.cancel()
@@ -89,6 +102,17 @@ class LiveService : Service() {
         val shareScreen = intent?.getBooleanExtra(SHARE_SCREEN, false) == true
         val panel = LivePanel(control = control, handsFree = handsFree, initialScreenShare = shareScreen)
         activePanel = panel
+        /*HOPE_V22_BRIDGE_SYNC*/
+        HopeLiveBridge.markStarting(HopeLiveBridge.inAppOnly.value)
+        if (HopeLiveBridge.inAppOnly.value) {
+            runCatching { panel.dockHidden.value = true }.getOrNull()
+        }
+        HopeLiveBridge.bindMicToggle { enabled -> runCatching { panel.mic.value = enabled }.getOrNull() }
+        scope.launch { panel.level.collect { v -> HopeLiveBridge.updateTelemetry(level = (v as? Number)?.toFloat() ?: 0f) } }
+        scope.launch { panel.status.collect { v -> HopeLiveBridge.updateTelemetry(statusText = v?.toString().orEmpty()) } }
+        scope.launch { panel.speaking.collect { v -> if (v is Boolean) HopeLiveBridge.updateTelemetry(isSpeaking = v) } }
+        scope.launch { panel.mic.collect { v -> if (v is Boolean) HopeLiveBridge.updateTelemetry(isMicOn = v) } }
+
         val live = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 session(panel)
@@ -345,6 +369,8 @@ class LiveService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) = Unit
 
     override fun onDestroy() {
+        /*HOPE_V22_DESTROY*/ HopeLiveBridge.markStopped()
+
         scope.cancel()
         super.onDestroy()
     }

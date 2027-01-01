@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,7 +42,7 @@ object WindowGlassHelper {
                     layoutParams.flags = layoutParams.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
                     layoutParams.blurBehindRadius = blurRadiusPx.coerceIn(0, 64)
                 }
-            }
+            }.getOrNull()
         }
     }
 }
@@ -53,6 +52,11 @@ fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
     HopeLivingBackground(modifier = modifier)
 }
 
+/**
+ * VisionOS-inspired smoked monochrome frosted glass surface.
+ * Preserves 100% of v19/v21 named parameters (shape, cornerRadius, elevated, refract,
+ * tint, tilt, elevation, interactive, strong, amber).
+ */
 fun Modifier.liquidGlass(
     shape: Shape? = null,
     cornerRadius: Dp = 22.dp,
@@ -60,7 +64,7 @@ fun Modifier.liquidGlass(
     refract: Boolean = false,
     tint: Color? = null,
     tilt: DeviceTilt = DeviceTilt.ZERO,
-    elevation: Dp = 8.dp,
+    elevation: Dp = 0.dp,
     interactive: Boolean = false,
     strong: Boolean = false,
     amber: Boolean = false,
@@ -71,35 +75,41 @@ fun Modifier.liquidGlass(
     val resolvedShape: Shape = shape ?: RoundedCornerShape(cornerRadius)
     val isStrong = strong || elevated
 
-    val baseFill: Color = tint ?: when {
-        amber -> if (colors.dark) Color(0xFF241B10).copy(alpha = 0.72f) else Color(0xFFFFF4E0).copy(alpha = 0.84f)
-        colors.dark -> Color(0xFF141820).copy(alpha = if (isStrong) 0.78f else 0.56f)
-        else -> Color.White.copy(alpha = if (isStrong) 0.84f else 0.66f)
+    val topFill: Color = tint ?: when {
+        amber -> if (colors.dark) Color(0xFF1C1711).copy(alpha = 0.82f) else Color(0xFFFFF8ED).copy(alpha = 0.90f)
+        colors.dark -> Color(0xFF151921).copy(alpha = if (isStrong) 0.86f else 0.68f)
+        else -> Color(0xFFFFFFFF).copy(alpha = if (isStrong) 0.90f else 0.74f)
+    }
+    val bottomFill: Color = tint?.copy(alpha = (tint.alpha * 0.85f).coerceIn(0.1f, 1f)) ?: when {
+        amber -> if (colors.dark) Color(0xFF14100C).copy(alpha = 0.86f) else Color(0xFFFAF2E4).copy(alpha = 0.86f)
+        colors.dark -> Color(0xFF0C0F14).copy(alpha = if (isStrong) 0.90f else 0.74f)
+        else -> Color(0xFFF3F6FA).copy(alpha = if (isStrong) 0.84f else 0.66f)
     }
 
-    val topRim: Color = when {
-        amber -> Color(0xFFFFB74D).copy(alpha = 0.45f)
-        refract && colors.dark -> Color(0xFF93C5FD).copy(alpha = 0.36f)
-        colors.dark -> Color.White.copy(alpha = if (isStrong) 0.28f else 0.18f)
-        else -> Color.White.copy(alpha = 0.85f)
+    val topSpecular: Color = when {
+        amber -> Color(0xFFFBBF24).copy(alpha = 0.34f)
+        refract && colors.dark -> Color(0xFF7DD3FC).copy(alpha = 0.24f)
+        colors.dark -> Color.White.copy(alpha = if (isStrong) 0.16f else 0.11f)
+        else -> Color.White.copy(alpha = 0.92f)
     }
-    val bottomRim: Color = if (colors.dark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.08f)
+    val bottomSpecular: Color = if (colors.dark) {
+        Color.White.copy(alpha = 0.03f)
+    } else {
+        Color.Black.copy(alpha = 0.07f)
+    }
 
-    val tiltX = if (frozen) 0f else tilt.roll.coerceIn(-1f, 1f) * 2.5f
-    val tiltY = if (frozen) 0f else tilt.pitch.coerceIn(-1f, 1f) * 2.5f
-    val effectiveElevation = if (graphics.lowPowerMode) 0.dp else if (elevated) (elevation + 4.dp) else elevation
+    val tiltX = if (frozen) 0f else tilt.roll.coerceIn(-1f, 1f) * 1.4f
+    val tiltY = if (frozen) 0f else tilt.pitch.coerceIn(-1f, 1f) * 1.4f
 
     this
-        .shadow(elevation = effectiveElevation, shape = resolvedShape, clip = false)
         .clip(resolvedShape)
-        .background(baseFill, resolvedShape)
+        .background(
+            brush = Brush.verticalGradient(colors = listOf(topFill, bottomFill)),
+            shape = resolvedShape,
+        )
         .border(
-            width = if (refract) 1.25.dp else 1.dp,
-            brush = Brush.linearGradient(
-                colors = listOf(topRim, bottomRim),
-                start = Offset(0f, 0f),
-                end = Offset(400f, 400f),
-            ),
+            width = if (isStrong || refract) 0.85.dp else 0.65.dp,
+            brush = Brush.verticalGradient(colors = listOf(topSpecular, bottomSpecular)),
             shape = resolvedShape,
         )
         .graphicsLayer {
@@ -110,18 +120,21 @@ fun Modifier.liquidGlass(
         }
 }
 
+/**
+ * Restrained architectural corner ticks (subtle monochrome hairline, never loud).
+ */
 fun Modifier.hudCorners(
-    length: Dp = 12.dp,
-    strokeWidth: Dp = 1.25.dp,
+    length: Dp = 10.dp,
+    strokeWidth: Dp = 0.9.dp,
     amber: Boolean = false,
     cornerLen: Dp = length,
     active: Boolean = true,
 ): Modifier = composed {
     val colors = pu
     val bracketColor: Color = when {
-        amber -> Color(0xFFFFB74D).copy(alpha = if (active) 0.78f else 0.35f)
-        active -> if (colors.dark) Color.White.copy(alpha = 0.52f) else Color.Black.copy(alpha = 0.42f)
-        else -> if (colors.dark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.16f)
+        amber -> Color(0xFFFBBF24).copy(alpha = if (active) 0.48f else 0.22f)
+        active -> if (colors.dark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.18f)
+        else -> if (colors.dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
     }
 
     this.drawWithContent {
@@ -142,15 +155,18 @@ fun Modifier.hudCorners(
     }
 }
 
+/**
+ * Whisper-subtle light sheen sweep (honors ECO & STILL modes).
+ */
 fun Modifier.sciFiSweep(
     amber: Boolean = false,
-    durationMs: Int = 3400,
+    durationMs: Int = 4800,
     enabled: Boolean = true,
 ): Modifier = composed {
     val graphics by GraphicsSettings.state.collectAsState()
     if (!enabled || graphics.reducedMotion || graphics.lowPowerMode) return@composed this
 
-    val transition = rememberInfiniteTransition(label = "scifi_sweep")
+    val transition = rememberInfiniteTransition(label = "sheen_sweep")
     val progress by transition.animateFloat(
         initialValue = -0.35f,
         targetValue = 1.35f,
@@ -158,13 +174,13 @@ fun Modifier.sciFiSweep(
             animation = tween(durationMillis = durationMs, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
-        label = "sweep_x",
+        label = "sheen_x",
     )
 
     val sweepColor: Color = when {
-        amber -> Color(0xFFFFB74D).copy(alpha = 0.14f)
-        pu.dark -> Color.White.copy(alpha = 0.08f)
-        else -> Color.Black.copy(alpha = 0.05f)
+        amber -> Color(0xFFFBBF24).copy(alpha = 0.08f)
+        pu.dark -> Color.White.copy(alpha = 0.04f)
+        else -> Color.Black.copy(alpha = 0.03f)
     }
     this.drawWithContent {
         drawContent()
@@ -172,8 +188,8 @@ fun Modifier.sciFiSweep(
         drawLine(
             color = sweepColor,
             start = Offset(x, 0f),
-            end = Offset(x - size.height * 0.25f, size.height),
-            strokeWidth = 2.5f,
+            end = Offset(x - size.height * 0.22f, size.height),
+            strokeWidth = 1.8f,
         )
     }
 }

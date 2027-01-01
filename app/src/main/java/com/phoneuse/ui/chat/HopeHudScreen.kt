@@ -1,20 +1,32 @@
 package com.phoneuse.ui.chat
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -25,49 +37,46 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.phoneuse.agent.AppMasteryEngine
 import com.phoneuse.agent.ConnectorPowerRouter
 import com.phoneuse.agent.DirectActionEngine
-import com.phoneuse.agent.FailureLearningEngine
 import com.phoneuse.agent.HopeMemoryStore
 import com.phoneuse.agent.VisualBriefingEngine
 import com.phoneuse.agent.WebAppManualEngine
+import com.phoneuse.live.HopeLiveBridge
 import com.phoneuse.live.LiveDialog
 import com.phoneuse.mesh.WifiMeshEngine
-import com.phoneuse.ui.glass.AccordionTile
-import com.phoneuse.ui.glass.ConfirmSuccessMorphCard
 import com.phoneuse.ui.glass.DynamicDotStatusPill
-import com.phoneuse.ui.glass.ElasticPerformanceSlider
-import com.phoneuse.ui.glass.FluidPlasmaVoiceRing
-import com.phoneuse.ui.glass.GooeyMeltStatusPair
+import com.phoneuse.ui.glass.FloatingGlassDock
 import com.phoneuse.ui.glass.GraphicsSettings
 import com.phoneuse.ui.glass.HolographicBriefingOverlay
+import com.phoneuse.ui.glass.HopeIceAccent
 import com.phoneuse.ui.glass.HopeJarvisCameraHud
 import com.phoneuse.ui.glass.HopeLiveHumanoidStage
 import com.phoneuse.ui.glass.HopeLivingBackground
-import com.phoneuse.ui.glass.HopeModuleAccordion
-import com.phoneuse.ui.glass.MorphingCreateMenu
-import com.phoneuse.ui.glass.VoiceAuroraGlowCard
-import com.phoneuse.ui.glass.borderBeam
-import com.phoneuse.ui.glass.hudCorners
+import com.phoneuse.ui.glass.HopeVoiceOrb
+import com.phoneuse.ui.glass.QuietUtilityCard
+import com.phoneuse.ui.glass.SegmentedGlassNav
 import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.glass.rememberDeviceTilt
-import com.phoneuse.ui.glass.sciFiSweep
+import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuMono
 import com.phoneuse.ui.theme.PuSans
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 /**
- * HOPE v21 Rebuilt 120 FPS Command HUD Screen.
- * Exact v19 parameter signature matching MainActivity.kt:
- * (setup, onSendToChat, onOpenChat, onOpenSettings, onSetupAccessibility, modifier)
+ * HOPE v22 VisionOS Monochrome Command Center (Xiaomi Pad 6 Landscape & Portrait).
+ * - 70% negative space, zero rainbow overload, zero dashboard soup.
+ * - Exact v19 parameter signature matching MainActivity.kt.
  */
 @Composable
 fun HopeHudScreen(
@@ -84,295 +93,369 @@ fun HopeHudScreen(
     val tilt by rememberDeviceTilt()
     val graphics by GraphicsSettings.state.collectAsState()
     val meshDevices by WifiMeshEngine.devices.collectAsState()
-    val lessonCount by FailureLearningEngine.count.collectAsState()
     val activeBriefing by VisualBriefingEngine.activeBriefing.collectAsState()
+    val liveRunning by HopeLiveBridge.running.collectAsState()
+    val liveLevel by HopeLiveBridge.audioLevel.collectAsState()
 
+    var promptText by remember { mutableStateOf("") }
+    var dockMenuOpen by remember { mutableStateOf(false) }
+    var showConnectorsDrawer by remember { mutableStateOf(false) }
     var showMeshDialog by remember { mutableStateOf(false) }
     var showJarvisCameraHud by remember { mutableStateOf(false) }
-    var showInAppHumanoidLive by remember { mutableStateOf(false) }
+    var showInAppLiveStage by remember { mutableStateOf(false) }
     var showLiveDialog by remember { mutableStateOf(false) }
-    var showConfirmPreview by remember { mutableStateOf(false) }
-    var gooeyMerged by remember { mutableStateOf(false) }
     var isSearching by remember { mutableStateOf(false) }
-    var statusBanner by remember { mutableStateOf("Working...") }
+    var statusBanner by remember { mutableStateOf("HOPE · Ready") }
 
-    val onlinePeers = remember(meshDevices) {
-        meshDevices.filter { !WifiMeshEngine.isSelfDevice(it) }
+    val onlinePeersCount = remember(meshDevices) {
+        meshDevices.count { it.online && !WifiMeshEngine.isSelfDevice(it) }
     }
 
-    val accordionTiles = remember {
-        listOf(
-            AccordionTile("echo_music", "ECHO MUSIC", "Ad-free YTM · Lyrics+ · Echo Find · Echo Connect", Color(0xFF38BDF8)),
-            AccordionTile("instagram", "INSTAGRAM", "Stories · Reels · DMs · Tablet Rail Mastery", Color(0xFFE879F9)),
-            AccordionTile("chrome_google", "GOOGLE + CHROME", "Parallel Search · Lens · Tablet Tab Groups", Color(0xFFFBBF24)),
-            AccordionTile("hyperos_2", "HYPEROS 2", "Workstation · 120/144Hz · Floating Windows", Color(0xFF34D399)),
-        )
+    val greeting = remember {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        when (hour) {
+            in 5..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            in 17..21 -> "Good evening"
+            else -> "Ready whenever you are"
+        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        HopeLivingBackground(tilt = tilt)
+        HopeLivingBackground(tilt = tilt, accentGlow = liveRunning || isSearching)
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
         ) {
-            // Top bar: Chat, Dynamic Status Pill, ECO/STILL, Settings
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
+            val isWideTablet = maxWidth >= 680.dp
+            val orbSize = if (isWideTablet) 196.dp else 172.dp
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxSize(),
             ) {
-                InstrumentPill(label = "CHAT", active = false, onClick = onOpenChat)
-                DynamicDotStatusPill(
-                    label = if (isSearching) "Searching..." else statusBanner,
-                    searching = isSearching,
-                    modifier = Modifier.weight(1f),
-                )
-                InstrumentPill(
-                    label = if (graphics.lowPowerMode) "ECO ON" else "ECO",
-                    active = graphics.lowPowerMode,
-                    onClick = { GraphicsSettings.setLowPowerMode(!graphics.lowPowerMode) },
-                )
-                InstrumentPill(
-                    label = if (graphics.reducedMotion) "STILL ON" else "STILL",
-                    active = graphics.reducedMotion,
-                    onClick = { GraphicsSettings.setReducedMotion(!graphics.reducedMotion) },
-                )
-                InstrumentPill(label = "CFG", active = setup.any, onClick = onOpenSettings)
-            }
-
-            if (setup.any) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidGlass(cornerRadius = 18.dp, elevated = true, amber = true, tilt = tilt)
-                        .clickable {
-                            if (setup.accessibility) onSetupAccessibility() else onOpenSettings()
-                        }
-                        .padding(14.dp),
-                ) {
-                    val missing = buildList {
-                        if (setup.accessibility) add("Accessibility Service")
-                        if (setup.account) add("AI Account / Key")
-                    }.joinToString(" + ")
-                    Text(
-                        text = "SETUP NEEDED: $missing — Tap to configure",
-                        fontFamily = PuMono,
-                        fontSize = 11.sp,
-                        color = colors.text,
-                    )
-                }
-            }
-
-            // Centerpiece Reactive Plasma Ring + In-App Live Humanoid & JARVIS Camera Launchers
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(212.dp)
-                    .liquidGlass(cornerRadius = 28.dp, interactive = true, tilt = tilt)
-                    .borderBeam(cornerRadius = 28.dp, enabled = !graphics.lowPowerMode)
-                    .hudCorners(length = 14.dp, active = !graphics.lowPowerMode)
-                    .sciFiSweep(enabled = !graphics.reducedMotion && !graphics.lowPowerMode)
-                    .clickable { showInAppHumanoidLive = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                FluidPlasmaVoiceRing(audioLevel = 0.28f, size = 146.dp)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "HOPE v21",
-                        fontFamily = PuMono,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.text,
-                    )
-                    Text(
-                        text = "TAP FOR LIVE HOLOGRAM",
-                        fontFamily = PuMono,
-                        fontSize = 9.sp,
-                        color = colors.textSub,
-                    )
-                }
-
+                // 1. Minimal Floating Header
                 Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    GooeyMeltStatusPair(
-                        leftLabel = "120 FPS",
-                        rightLabel = "${WifiMeshEngine.onlineCount()} MESH",
-                        merged = gooeyMerged,
-                        onToggle = { gooeyMerged = !gooeyMerged },
+                    DynamicDotStatusPill(
+                        label = when {
+                            liveRunning -> "HOPE · Live"
+                            isSearching -> "Searching…"
+                            else -> statusBanner
+                        },
+                        searching = isSearching,
+                        liveActive = liveRunning,
                     )
-                    InstrumentPill(
-                        label = "JARVIS CAM HUD",
-                        active = true,
-                        onClick = { showJarvisCameraHud = true },
+
+                    if (isWideTablet) {
+                        SegmentedGlassNav(
+                            items = listOf("Home", "Chat", "Vision"),
+                            selectedIndex = 0,
+                            onSelect = { idx ->
+                                when (idx) {
+                                    1 -> onOpenChat()
+                                    2 -> showJarvisCameraHud = true
+                                }
+                            },
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!isWideTablet) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .liquidGlass(cornerRadius = 999.dp)
+                                    .clickable(onClick = onOpenChat),
+                            ) {
+                                Icon(
+                                    imageVector = PuIcons.Chat,
+                                    contentDescription = "Chat",
+                                    tint = colors.text,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .liquidGlass(cornerRadius = 999.dp)
+                                .clickable(onClick = onOpenSettings),
+                        ) {
+                            Icon(
+                                imageVector = PuIcons.Gear,
+                                contentDescription = "Settings",
+                                tint = colors.text,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            if (setup.any) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(8.dp)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFBBF24)),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Compact centered setup pill (only when Accessibility or AI Key is missing)
+                if (setup.any) {
+                    Spacer(Modifier.height(12.dp))
+                    val missing = buildList {
+                        if (setup.accessibility) add("Accessibility")
+                        if (setup.account) add("AI Key")
+                    }.joinToString(" & ")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .liquidGlass(cornerRadius = 999.dp, amber = true)
+                            .clickable {
+                                if (setup.accessibility) onSetupAccessibility() else onOpenSettings()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = PuIcons.Shield,
+                            contentDescription = "Setup",
+                            tint = Color(0xFFFBBF24),
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "Finish setup: $missing",
+                            fontFamily = PuSans,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.text,
+                        )
+                    }
+                }
+
+                // 2. Hero Center Stage — 70% Open Negative Space
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clickable(enabled = dockMenuOpen) { dockMenuOpen = false },
+                ) {
+                    HopeVoiceOrb(
+                        audioLevel = if (liveRunning) maxOf(liveLevel, 0.25f) else 0.08f,
+                        active = liveRunning,
+                        size = orbSize,
+                        modifier = Modifier.clickable {
+                            dockMenuOpen = false
+                            showInAppLiveStage = true
+                        },
+                    )
+
+                    Spacer(Modifier.height(22.dp))
+
+                    Text(
+                        text = if (liveRunning) "HOPE Live is active" else greeting,
+                        fontFamily = PuSans,
+                        fontSize = if (isWideTablet) 30.sp else 24.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.text,
+                        textAlign = TextAlign.Center,
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+
+                    Text(
+                        text = if (liveRunning) "Tap the orb to return to fullscreen Live" else "Tap the orb for Live, or ask anything below",
+                        fontFamily = PuSans,
+                        fontSize = 13.sp,
+                        color = colors.textSub,
+                        textAlign = TextAlign.Center,
                     )
                 }
-            }
 
-            // Voice Aurora Glow Bar
-            VoiceAuroraGlowCard(
-                caption = "Ask HOPE anything — Google Intel, Echo Music, 14 Connectors, or LAN Mesh",
-                modeLabel = "HOPE (auto · 14 connectors)",
-                onMicClick = { showInAppHumanoidLive = true },
-                onCloseClick = { showConfirmPreview = !showConfirmPreview },
-            )
-
-            // Expanding App Mastery Accordion
-            HopeModuleAccordion(
-                tiles = accordionTiles,
-                onSelect = { tile ->
-                    when (tile.id) {
-                        "echo_music" -> {
+                // 3. Quiet 2-Card Utility Strip (Echo Music + Wi-Fi Mesh only)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 640.dp)
+                        .padding(bottom = 14.dp),
+                ) {
+                    QuietUtilityCard(
+                        icon = PuIcons.Spark,
+                        title = "Echo Music",
+                        subtitle = "Launch player",
+                        active = false,
+                        onClick = {
                             val ok = DirectActionEngine.triggerDirectEchoMusicPlayIntent(context)
-                            statusBanner = if (ok) "Echo Music Launched" else "Install Echo Music"
+                            statusBanner = if (ok) "Echo Music opened" else "Install Echo Music"
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    QuietUtilityCard(
+                        icon = PuIcons.Globe,
+                        title = "Wi-Fi Mesh",
+                        subtitle = if (onlinePeersCount > 0) "$onlinePeersCount online" else "Tap to scan",
+                        active = onlinePeersCount > 0,
+                        onClick = { showMeshDialog = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                // 4. Elevated (+) Morphing Tools Popover (cleanly tucked away until tapped)
+                AnimatedVisibility(
+                    visible = dockMenuOpen,
+                    enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+                    exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 640.dp)
+                            .padding(bottom = 10.dp)
+                            .liquidGlass(cornerRadius = 22.dp, elevated = true)
+                            .padding(14.dp),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            DockToolChip(
+                                icon = PuIcons.Camera,
+                                label = "Vision HUD",
+                                active = false,
+                                onClick = {
+                                    dockMenuOpen = false
+                                    showJarvisCameraHud = true
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            DockToolChip(
+                                icon = PuIcons.Plug,
+                                label = "14 Connectors",
+                                active = showConnectorsDrawer,
+                                onClick = { showConnectorsDrawer = !showConnectorsDrawer },
+                                modifier = Modifier.weight(1f),
+                            )
+                            DockToolChip(
+                                icon = PuIcons.Search,
+                                label = "Manuals",
+                                active = false,
+                                onClick = {
+                                    dockMenuOpen = false
+                                    scope.launch {
+                                        isSearching = true
+                                        val m = WebAppManualEngine.fetchOrLoadManual("hyperos_2")
+                                        isSearching = false
+                                        if (m != null) {
+                                            VisualBriefingEngine.show(
+                                                VisualBriefingEngine.HolographicBriefing(
+                                                    query = m.appName,
+                                                    title = m.title,
+                                                    category = "APP MANUAL",
+                                                    subtitle = m.appName,
+                                                    summary = m.keySteps.firstOrNull().orEmpty(),
+                                                    facts = m.keySteps.drop(1).take(4),
+                                                    source = m.sourceUrl,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
                         }
-                        "hyperos_2" -> {
-                            statusBanner = AppMasteryEngine.openHyperOsPanel(context, "display")
+
+                        // Quiet ECO / STILL display switches inside the popover
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            DockToolChip(
+                                icon = PuIcons.Bolt,
+                                label = if (graphics.lowPowerMode) "ECO On" else "ECO Mode",
+                                active = graphics.lowPowerMode,
+                                onClick = { GraphicsSettings.setLowPowerMode(!graphics.lowPowerMode) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            DockToolChip(
+                                icon = PuIcons.Sun,
+                                label = if (graphics.reducedMotion) "Still On" else "Reduced Motion",
+                                active = graphics.reducedMotion,
+                                onClick = { GraphicsSettings.setReducedMotion(!graphics.reducedMotion) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            DockToolChip(
+                                icon = PuIcons.Chat,
+                                label = "Open Chat",
+                                active = false,
+                                onClick = {
+                                    dockMenuOpen = false
+                                    onOpenChat()
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
                         }
-                        else -> {
-                            scope.launch {
-                                isSearching = true
-                                val m = WebAppManualEngine.fetchOrLoadManual(tile.id)
-                                isSearching = false
-                                statusBanner = m?.title ?: "Manual Ready"
-                                if (m != null) {
-                                    VisualBriefingEngine.show(
-                                        VisualBriefingEngine.HolographicBriefing(
-                                            query = tile.title,
-                                            title = m.title,
-                                            category = "APP MANUAL",
-                                            subtitle = m.appName,
-                                            summary = m.keySteps.firstOrNull().orEmpty(),
-                                            facts = m.keySteps.drop(1).take(4),
-                                            source = m.sourceUrl,
-                                        ),
+
+                        AnimatedVisibility(visible = showConnectorsDrawer) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(top = 4.dp),
+                            ) {
+                                ConnectorPowerRouter.ALL_14_CONNECTORS.forEach { slot ->
+                                    InstrumentPill(
+                                        label = slot.name,
+                                        active = false,
+                                        onClick = {
+                                            dockMenuOpen = false
+                                            showConnectorsDrawer = false
+                                            onSendToChat(slot.quickPrompt)
+                                        },
                                     )
                                 }
                             }
                         }
                     }
-                },
-            )
-
-            // 14-Connector Power Strip
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "14 CONNECTORS · 100% READY",
-                        fontFamily = PuMono,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.text2,
-                    )
-                    MorphingCreateMenu(
-                        items = listOf(
-                            "Echo Music Play" to { onSendToChat("Play trending songs on Echo Music") },
-                            "Google Web Search" to {
-                                scope.launch {
-                                    isSearching = true
-                                    VisualBriefingEngine.fetchBriefing("What is HyperOS 2 Workstation mode")
-                                    isSearching = false
-                                }
-                            },
-                            "Failure Guard ($lessonCount)" to { onSendToChat("Show my failure guard lessons") },
-                            "JARVIS Camera HUD" to { showJarvisCameraHud = true },
-                        ),
-                    )
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                ) {
-                    ConnectorPowerRouter.ALL_14_CONNECTORS.forEach { slot ->
-                        InstrumentPill(
-                            label = slot.name.uppercase(),
-                            active = slot.category == "GOOGLE" || slot.category == "MCP",
-                            onClick = { onSendToChat(slot.quickPrompt) },
-                        )
-                    }
-                }
-            }
-
-            // Wi-Fi Ecosystem Mesh Telemetry Card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlass(cornerRadius = 22.dp, tilt = tilt)
-                    .clickable { showMeshDialog = true }
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "WI-FI ECOSYSTEM MESH",
-                        fontFamily = PuMono,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.text,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "${WifiMeshEngine.onlineCount()} ONLINE",
-                        fontFamily = PuMono,
-                        fontSize = 10.sp,
-                        color = colors.textSub,
-                    )
-                }
-                onlinePeers.forEach { dev ->
-                    val detail = if (dev.online) {
-                        val bat = if (dev.batteryPct >= 0) "${dev.batteryPct}%" else "—"
-                        val ping = if (dev.pingMs >= 0) "${dev.pingMs}ms" else ""
-                        "ONLINE · $bat · $ping"
-                    } else "OFFLINE"
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(text = dev.name, fontFamily = PuSans, fontSize = 13.sp, color = colors.text)
-                        Text(
-                            text = detail,
-                            fontFamily = PuMono,
-                            fontSize = 11.sp,
-                            color = if (dev.online) colors.text else colors.textSub,
-                        )
-                    }
-                }
-            }
-
-            // Elastic Compare Slider
-            ElasticPerformanceSlider(
-                leftTitle = "LOCAL FAST ROUTE (<2ms)",
-                rightTitle = "CLOUD + 14 CONNECTORS",
-            )
-
-            // Confirm -> Success Morph Preview
-            if (showConfirmPreview) {
-                ConfirmSuccessMorphCard(
-                    title = "Echo Music + Mesh Sync",
-                    detail = "Ready to verify LAN peers & Echo Music routing",
-                    onConfirmed = {
-                        scope.launch { WifiMeshEngine.refreshKnownPeers() }
-                        statusBanner = "Verified!"
+                // 5. Centered VisionOS Floating Glass Dock
+                FloatingGlassDock(
+                    query = promptText,
+                    onQueryChange = { promptText = it },
+                    onSend = { text ->
+                        dockMenuOpen = false
+                        onSendToChat(text)
                     },
+                    onOpenLive = {
+                        dockMenuOpen = false
+                        showInAppLiveStage = true
+                    },
+                    menuExpanded = dockMenuOpen,
+                    onToggleMenu = { dockMenuOpen = !dockMenuOpen },
+                    liveRunning = liveRunning,
                 )
             }
-
-            InstrumentSparkDivider()
-            Spacer(Modifier.height(12.dp))
         }
 
         if (showMeshDialog) {
@@ -389,15 +472,15 @@ fun HopeHudScreen(
             )
         }
 
-        if (showInAppHumanoidLive) {
+        if (showInAppLiveStage) {
             HopeLiveHumanoidStage(
-                audioLevel = 0.42f,
-                statusText = "HOPE LIVE · READY",
+                audioLevel = liveLevel,
+                statusText = "HOPE Live",
                 onStartLiveSession = {
-                    showInAppHumanoidLive = false
+                    showInAppLiveStage = false
                     showLiveDialog = true
                 },
-                onDismiss = { showInAppHumanoidLive = false },
+                onDismiss = { showInAppLiveStage = false },
             )
         }
 
@@ -417,6 +500,46 @@ fun HopeHudScreen(
 }
 
 @Composable
+private fun DockToolChip(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = pu
+    val bg = when {
+        active -> HopeIceAccent.copy(alpha = 0.16f)
+        colors.dark -> Color.White.copy(alpha = 0.06f)
+        else -> Color.Black.copy(alpha = 0.05f)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (active) HopeIceAccent else colors.text2,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = label,
+            fontFamily = PuSans,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (active) HopeIceAccent else colors.text,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 fun InstrumentPill(
     label: String,
     active: Boolean,
@@ -425,17 +548,17 @@ fun InstrumentPill(
     val colors = pu
     Box(
         modifier = Modifier
-            .liquidGlass(cornerRadius = 12.dp, strong = active)
+            .liquidGlass(cornerRadius = 999.dp, strong = active)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            fontFamily = PuMono,
-            fontSize = 10.sp,
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-            color = if (active) colors.text else colors.text2,
+            fontFamily = PuSans,
+            fontSize = 11.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (active) HopeIceAccent else colors.text2,
         )
     }
 }
@@ -446,6 +569,7 @@ fun FeatureForgeDialog(onDismiss: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.54f))
             .clickable(onClick = onDismiss)
             .padding(24.dp),
         contentAlignment = Alignment.Center,
@@ -453,38 +577,26 @@ fun FeatureForgeDialog(onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .liquidGlass(cornerRadius = 22.dp, elevated = true)
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .widthIn(max = 480.dp)
+                .liquidGlass(cornerRadius = 24.dp, elevated = true)
+                .clickable(enabled = false) {}
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "HOPE // FEATURE FORGE",
-                fontFamily = PuMono,
-                fontSize = 12.sp,
+                text = "Feature Forge",
+                fontFamily = PuSans,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.text,
             )
             Text(
-                text = "Ask HOPE in Chat or Live mode to build and mount custom HUD modules instantly.",
+                text = "Ask HOPE in Chat or Live mode to build and mount custom modules directly inside your workspace.",
                 fontFamily = PuSans,
                 fontSize = 13.sp,
                 color = colors.text2,
             )
-            InstrumentPill(label = "CLOSE", active = true, onClick = onDismiss)
+            InstrumentPill(label = "Close", active = true, onClick = onDismiss)
         }
-    }
-}
-
-@Composable
-private fun InstrumentSparkDivider() {
-    val colors = pu
-    val dividerColor: Color = if (colors.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f)
-    Canvas(modifier = Modifier.fillMaxWidth().height(2.dp)) {
-        drawLine(
-            color = dividerColor,
-            start = Offset(0f, size.height / 2f),
-            end = Offset(size.width, size.height / 2f),
-            strokeWidth = 1.5f,
-        )
     }
 }
