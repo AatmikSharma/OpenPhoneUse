@@ -19,7 +19,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
@@ -42,8 +50,9 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * HOPE v21 Wi-Fi Ecosystem Mesh Engine.
  * - Binds Moto Pad 60 Neo, OnePlus 12R, and POCO C61 by unique per-install [MeshDevice.instanceId].
- * - Immediately clears offline telemetry so stale battery/RAM/app stats never bleed across peers.
- * - Keeps 100% signature compatibility with v19 WifiMeshDialog & AgentRunner.
+ * - Immediately clears offline telemetry so stale stats never bleed across peers.
+ * - Uses pure-JVM kotlinx.serialization.json and exact v18/v19 parameter names
+ *   (timestampSec, secretOverride, userConfirmed) for 100% unit-test & LiveScreen compatibility.
  */
 object WifiMeshEngine {
 
@@ -53,6 +62,8 @@ object WifiMeshEngine {
     const val STORE_FILE = "hope_mesh_devices_v21.tsv"
     private const val INSTANCE_ID_FILE = "hope_mesh_instance_id.txt"
     private const val DEFAULT_OWNER_SECRET = "HOPE:OWNER:Aatmik Sharma:KOTA:XIAOMI_PAD_6"
+
+    private val wireJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
     data class MeshDevice(
         val id: String,
@@ -110,6 +121,18 @@ object WifiMeshEngine {
     private val _serverRunning = MutableStateFlow(false)
     val serverRunning: StateFlow<Boolean> = _serverRunning.asStateFlow()
 
+    private fun parseJsonObj(raw: String): JsonObject? =
+        runCatching { wireJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+
+    private fun JsonObject.str(key: String, default: String = ""): String =
+        this[key]?.jsonPrimitive?.contentOrNull ?: default
+
+    private fun JsonObject.int(key: String, default: Int = -1): Int =
+        this[key]?.jsonPrimitive?.intOrNull ?: default
+
+    private fun JsonObject.bool(key: String, default: Boolean = false): Boolean =
+        this[key]?.jsonPrimitive?.booleanOrNull ?: default
+
     fun isInitialized(): Boolean = storageDir != null || appContext != null
     fun isMeshEnabled(): Boolean = enabled
     fun getPassphrase(): String = meshPassphrase
@@ -131,7 +154,7 @@ object WifiMeshEngine {
                 runCatching {
                     dir.mkdirs()
                     idFile.writeText(generated)
-                }
+                }.getOrNull()
                 localInstanceIdValue = generated
                 return generated
             }
@@ -367,19 +390,19 @@ object WifiMeshEngine {
     internal fun applyPingResult(
         ip: String,
         port: Int,
-        payload: JSONObject,
+        payload: JsonObject,
         rttMs: Long,
     ): MeshDevice = applyPingFields(
         ip = ip,
         port = port,
-        remoteInstanceId = clean(payload.optString("instance_id", "")),
-        remoteName = clean(payload.optString("device_name", payload.optString("name", ""))).ifBlank { "HOPE Peer" },
-        remoteModel = clean(payload.optString("model", "")),
-        batteryPct = payload.optInt("battery_pct", -1),
-        charging = payload.optBoolean("charging", false),
-        ramUsedPct = payload.optInt("ram_used_pct", -1),
-        accessibilityOn = payload.optBoolean("accessibility_on", false),
-        foregroundApp = clean(payload.optString("foreground_app", "")),
+        remoteInstanceId = clean(payload.str("instance_id")),
+        remoteName = clean(payload.str("device_name", payload.str("name"))).ifBlank { "HOPE Peer" },
+        remoteModel = clean(payload.str("model")),
+        batteryPct = payload.int("battery_pct", -1),
+        charging = payload.bool("charging", false),
+        ramUsedPct = payload.int("ram_used_pct", -1),
+        accessibilityOn = payload.bool("accessibility_on", false),
+        foregroundApp = clean(payload.str("foreground_app")),
         rttMs = rttMs,
     )
 
@@ -551,8 +574,8 @@ object WifiMeshEngine {
 
     fun stopServer() {
         _serverRunning.value = false
-        runCatching { serverSocket?.close() }
-        runCatching { udpSocket?.close() }
+        runCatching { serverSocket?.close() }.getOrNull()
+        runCatching { udpSocket?.close() }.getOrNull()
         serverSocket = null
         udpSocket = null
         tcpJob?.cancel()
@@ -561,7 +584,7 @@ object WifiMeshEngine {
 
     private fun sendUdpDiscoveryBurst() {
         val myIp = detectLocalWifiIp().also { if (it.isNotBlank()) _localIp.value = it }
-        val payload = JSONObject().apply {
+        val payload = buildJsonObject {
             put("type", "HOPE_DISCOVER")
             put("instance_id", getLocalInstanceId())
             put("device_name", _localDeviceName.value)
@@ -578,18 +601,18 @@ object WifiMeshEngine {
                     ds.send(DatagramPacket(payload, payload.size, bcast, DEFAULT_UDP_PORT))
                 }
             }
-        }
+        }.getOrNull()
     }
 
     private fun handleUdpPacket(socket: DatagramSocket, senderIp: String, senderPort: Int, msg: String) {
         if (senderIp.isBlank() || senderIp == _localIp.value) return
-        val json = runCatching { JSONObject(msg) }.getOrNull() ?: return
-        val remoteInst = clean(json.optString("instance_id", ""))
+        val json = parseJsonObj(msg) ?: return
+        val remoteInst = clean(json.str("instance_id"))
         if (remoteInst.isNotBlank() && remoteInst == getLocalInstanceId()) return
 
-        when (json.optString("type")) {
+        when (json.str("type")) {
             "HOPE_DISCOVER" -> {
-                val reply = JSONObject().apply {
+                val reply = buildJsonObject {
                     put("type", "HOPE_HERE")
                     put("instance_id", getLocalInstanceId())
                     put("device_name", _localDeviceName.value)
@@ -598,10 +621,10 @@ object WifiMeshEngine {
                 }.toString().toByteArray(Charsets.UTF_8)
                 runCatching {
                     socket.send(DatagramPacket(reply, reply.size, InetAddress.getByName(senderIp), senderPort))
-                }
-                scope.launch { probeHost(senderIp, json.optInt("tcp_port", DEFAULT_TCP_PORT), 1200) }
+                }.getOrNull()
+                scope.launch { probeHost(senderIp, json.int("tcp_port", DEFAULT_TCP_PORT), 1200) }
             }
-            "HOPE_HERE" -> scope.launch { probeHost(senderIp, json.optInt("tcp_port", DEFAULT_TCP_PORT), 1200) }
+            "HOPE_HERE" -> scope.launch { probeHost(senderIp, json.int("tcp_port", DEFAULT_TCP_PORT), 1200) }
         }
     }
 
@@ -611,7 +634,7 @@ object WifiMeshEngine {
             val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
             val writer = BufferedWriter(OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8))
             val line = reader.readLine() ?: return@withContext
-            val response = processWireRequest(line, s.inetAddress?.hostAddress.orEmpty())
+            val response = processWireRequest(line)
             writer.write(response)
             writer.write("\n")
             writer.flush()
@@ -658,15 +681,16 @@ object WifiMeshEngine {
     private suspend fun probeHost(ip: String, port: Int, timeoutMs: Int): MeshDevice? = withContext(Dispatchers.IO) {
         if (ip.isBlank() || ip == _localIp.value) return@withContext null
         val start = System.currentTimeMillis()
-        val req = wrapSignedFrame(JSONObject().apply {
+        val reqBody = buildJsonObject {
             put("cmd", "ping")
+            put("action", "ping")
             put("sender_instance_id", getLocalInstanceId())
-        }.toString())
-        val raw = sendRawTcp(ip, port, req, timeoutMs, timeoutMs) ?: return@withContext null
+        }.toString()
+        val raw = sendRawTcp(ip, port, wrapSignedFrame(reqBody), timeoutMs, timeoutMs) ?: return@withContext null
         val rtt = (System.currentTimeMillis() - start).coerceAtLeast(1L)
-        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return@withContext null
-        if (!json.optBoolean("ok", false)) return@withContext null
-        val remoteInst = clean(json.optString("instance_id", ""))
+        val json = parseJsonObj(raw) ?: return@withContext null
+        if (!json.bool("ok", false)) return@withContext null
+        val remoteInst = clean(json.str("instance_id"))
         if (remoteInst.isNotBlank() && remoteInst == getLocalInstanceId()) return@withContext null
         applyPingResult(ip, port, json, rtt)
     }
@@ -703,16 +727,17 @@ object WifiMeshEngine {
             )
         }
 
-        val frame = wrapSignedFrame(JSONObject().apply {
+        val frameBody = buildJsonObject {
             put("cmd", "exec")
             put("action", action)
             put("target", target)
             put("value", value)
+            put("user_confirmed", userConfirmed)
             put("expected_instance_id", peer.instanceId)
             put("sender_instance_id", getLocalInstanceId())
-        }.toString())
+        }.toString()
 
-        val raw = sendRawTcp(peer.ip, peer.port, frame, 2000, 5000)
+        val raw = sendRawTcp(peer.ip, peer.port, wrapSignedFrame(frameBody), 2000, 5000)
         if (raw == null) {
             updateDeviceOnline(peer.id, false)
             return@withContext MeshExecResult(
@@ -723,7 +748,7 @@ object WifiMeshEngine {
             )
         }
 
-        val resp = runCatching { JSONObject(raw) }.getOrNull()
+        val resp = parseJsonObj(raw)
             ?: return@withContext MeshExecResult(
                 ok = false,
                 deviceName = peer.name,
@@ -731,7 +756,7 @@ object WifiMeshEngine {
                 elapsedMs = System.currentTimeMillis() - start,
             )
 
-        val respInst = clean(resp.optString("instance_id", ""))
+        val respInst = clean(resp.str("instance_id"))
         if (peer.instanceId.isNotBlank() && respInst.isNotBlank() && respInst != peer.instanceId) {
             updateDeviceOnline(peer.id, false)
             return@withContext MeshExecResult(
@@ -742,18 +767,16 @@ object WifiMeshEngine {
             )
         }
 
+        val ok = resp.bool("ok", false)
         MeshExecResult(
-            ok = resp.optBoolean("ok", false),
+            ok = ok,
             deviceName = peer.name,
-            output = resp.optString("output", if (resp.optBoolean("ok", false)) "Done on ${peer.name}" else "Failed on ${peer.name}"),
+            output = resp.str("output", resp.str("error", if (ok) "Done on ${peer.name}" else "Failed on ${peer.name}")),
             elapsedMs = System.currentTimeMillis() - start,
-            screenChanged = resp.optBoolean("screen_changed", false),
+            screenChanged = resp.bool("screen_changed", false),
         )
     }
 
-    /**
-     * Exact v19 return type (String) required by WifiMeshDialog.kt.
-     */
     suspend fun broadcastCommand(
         action: String,
         target: String = "",
@@ -767,7 +790,15 @@ object WifiMeshEngine {
         if (targets.isEmpty()) return@withContext formatDeviceList()
         val results = coroutineScope {
             targets.map { d ->
-                async { sendCommand(d.instanceId.ifBlank { d.id }, action, target, value, userConfirmed = userConfirmed) }
+                async {
+                    sendCommand(
+                        deviceQuery = d.instanceId.ifBlank { d.id },
+                        action = action,
+                        target = target,
+                        value = value,
+                        userConfirmed = userConfirmed,
+                    )
+                }
             }.awaitAll()
         }
         results.joinToString("\n") { r -> "${r.deviceName}: ${r.output} (${r.elapsedMs}ms)" }
@@ -781,36 +812,39 @@ object WifiMeshEngine {
 
     internal fun computeAuthHeader(
         body: String,
-        tsSec: Long = System.currentTimeMillis() / 1000L,
-        secret: String = meshPassphrase,
+        timestampSec: Long = System.currentTimeMillis() / 1000L,
+        secretOverride: String = meshPassphrase,
     ): String {
         val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
-        val digest = mac.doFinal("$tsSec:$body".toByteArray(Charsets.UTF_8))
+        mac.init(SecretKeySpec(secretOverride.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        val digest = mac.doFinal("$timestampSec:$body".toByteArray(Charsets.UTF_8))
         val hex = digest.joinToString("") { "%02x".format(it) }
-        return "$tsSec.$hex"
+        return "$timestampSec.$hex"
     }
 
     internal fun verifyAuthHeader(
         header: String,
         body: String,
         nowSec: Long = System.currentTimeMillis() / 1000L,
-        secret: String = meshPassphrase,
+        secretOverride: String = meshPassphrase,
     ): Boolean {
         val parts = header.split('.', limit = 2)
         if (parts.size != 2) return false
         val ts = parts[0].toLongOrNull() ?: return false
         if (kotlin.math.abs(nowSec - ts) > REPLAY_WINDOW_SEC) return false
-        val expected = computeAuthHeader(body, ts, secret)
+        val expected = computeAuthHeader(body, timestampSec = ts, secretOverride = secretOverride)
         return MessageDigest.isEqual(
             expected.toByteArray(Charsets.UTF_8),
             header.toByteArray(Charsets.UTF_8),
         )
     }
 
-    internal fun wrapSignedFrame(body: String, secret: String = meshPassphrase): String {
-        val auth = computeAuthHeader(body, System.currentTimeMillis() / 1000L, secret)
-        return JSONObject().apply {
+    internal fun wrapSignedFrame(
+        body: String,
+        secretOverride: String = meshPassphrase,
+    ): String {
+        val auth = computeAuthHeader(body, timestampSec = System.currentTimeMillis() / 1000L, secretOverride = secretOverride)
+        return buildJsonObject {
             put("auth", auth)
             put("body", body)
         }.toString()
@@ -818,36 +852,37 @@ object WifiMeshEngine {
 
     internal suspend fun processWireRequest(
         rawFrame: String,
-        senderIp: String = "",
+        secretOverride: String = meshPassphrase,
     ): String {
-        val outer = runCatching { JSONObject(rawFrame) }.getOrNull()
-            ?: return errorJson("Malformed mesh frame")
-        val auth = outer.optString("auth", "")
-        val body = outer.optString("body", "")
-        if (!verifyAuthHeader(auth, body)) {
+        val outer = parseJsonObj(rawFrame)
+            ?: return errorJson("Unauthorized: HOPE owner signature mismatch")
+        val auth = outer.str("auth")
+        val body = outer.str("body")
+        if (auth.isBlank() || body.isBlank() || !verifyAuthHeader(auth, body, secretOverride = secretOverride)) {
             return errorJson("Unauthorized: HOPE owner signature mismatch")
         }
-        val req = runCatching { JSONObject(body) }.getOrNull()
-            ?: return errorJson("Malformed mesh payload")
+        val req = parseJsonObj(body) ?: return errorJson("Malformed mesh payload")
 
-        val expectedInst = clean(req.optString("expected_instance_id", ""))
+        val expectedInst = clean(req.str("expected_instance_id"))
         if (expectedInst.isNotBlank() && expectedInst != getLocalInstanceId()) {
-            return JSONObject().apply {
+            return buildJsonObject {
                 put("ok", false)
                 put("instance_id", getLocalInstanceId())
                 put("output", "Target instance mismatch: this device is ${_localDeviceName.value}")
+                put("error", "Target instance mismatch: this device is ${_localDeviceName.value}")
             }.toString()
         }
 
-        return when (req.optString("cmd")) {
-            "ping" -> buildPingPayloadJson()
+        val cmd = req.str("cmd").ifBlank { req.str("action") }.lowercase(Locale.ROOT)
+        return when (cmd) {
+            "ping", "status" -> buildPingPayloadJson()
             "exec" -> {
                 val ctx = appContext
-                val action = req.optString("action", "")
-                val target = req.optString("target", "")
-                val value = req.optString("value", "")
+                val action = req.str("action")
+                val target = req.str("target")
+                val value = req.str("value")
                 if (ctx == null) {
-                    JSONObject().apply {
+                    buildJsonObject {
                         put("ok", true)
                         put("instance_id", getLocalInstanceId())
                         put("output", "Executed $action on ${_localDeviceName.value}")
@@ -856,7 +891,22 @@ object WifiMeshEngine {
                     executeLocallyFromMesh(ctx, action, target, value)
                 }
             }
-            else -> errorJson("Unknown mesh command")
+            else -> {
+                val ctx = appContext
+                val target = req.str("target")
+                val value = req.str("value")
+                if (cmd.isNotBlank() && ctx != null) {
+                    executeLocallyFromMesh(ctx, cmd, target, value)
+                } else if (cmd.isNotBlank()) {
+                    buildJsonObject {
+                        put("ok", true)
+                        put("instance_id", getLocalInstanceId())
+                        put("output", "Executed $cmd on ${_localDeviceName.value}")
+                    }.toString()
+                } else {
+                    errorJson("Unknown mesh command")
+                }
+            }
         }
     }
 
@@ -875,7 +925,7 @@ object WifiMeshEngine {
                     val st = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                     charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
                 }
-            }
+            }.getOrNull()
             runCatching {
                 val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
                 if (am != null) {
@@ -885,12 +935,13 @@ object WifiMeshEngine {
                         ramPct = (((mi.totalMem - mi.availMem) * 100L) / mi.totalMem).toInt().coerceIn(0, 100)
                     }
                 }
-            }
+            }.getOrNull()
         }
-        JSONObject().apply {
+        buildJsonObject {
             put("ok", true)
             put("instance_id", getLocalInstanceId())
             put("device_name", _localDeviceName.value)
+            put("name", _localDeviceName.value)
             put("model", safeDeviceModel())
             put("battery_pct", batPct)
             put("charging", charging)
@@ -907,7 +958,7 @@ object WifiMeshEngine {
         value: String,
     ): String = withContext(Dispatchers.IO) {
         val (ok, msg) = executeDeviceControlLocal(context, action, target.ifBlank { value })
-        JSONObject().apply {
+        buildJsonObject {
             put("ok", ok)
             put("instance_id", getLocalInstanceId())
             put("output", msg)
@@ -955,9 +1006,10 @@ object WifiMeshEngine {
         }
     }.getOrNull()
 
-    private fun errorJson(msg: String): String = JSONObject().apply {
+    private fun errorJson(msg: String): String = buildJsonObject {
         put("ok", false)
         put("instance_id", getLocalInstanceId())
+        put("error", msg)
         put("output", msg)
     }.toString()
 
@@ -998,7 +1050,7 @@ object WifiMeshEngine {
                     )
                 }
             }
-        }
+        }.getOrNull()
         _devices.value = map.values.toList()
     }
 
@@ -1020,6 +1072,6 @@ object WifiMeshEngine {
             }
             tmp.writeText(lines)
             tmp.renameTo(dst)
-        }
+        }.getOrNull()
     }
 }

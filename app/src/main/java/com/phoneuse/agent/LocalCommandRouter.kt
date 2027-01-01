@@ -8,13 +8,12 @@ import android.provider.AlarmClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * HOPE v21 Lightning-Fast Local Command Router.
+ * - Uses List<AppInfo> for 100% compatibility with existing unit tests & callers.
  * - Caches installed apps in memory for <2ms app open & close resolution.
  * - Strictly routes music playback to Echo Music (echo.music.iad1tya).
- * - Preserves exact v19 ParsedIntent & ExecutionResult signatures.
  */
 object LocalCommandRouter {
 
@@ -28,7 +27,7 @@ object LocalCommandRouter {
     sealed class ParsedIntent {
         data class OpenApp(val appQuery: String) : ParsedIntent()
         data class CloseApp(val appQuery: String) : ParsedIntent()
-        data class PlaySongRevanced(val query: String) : ParsedIntent() // Routes strictly to Echo Music
+        data class PlaySongRevanced(val query: String) : ParsedIntent() // Strictly routes to Echo Music
         data class MediaKey(val action: String) : ParsedIntent()
         data class Torch(val on: Boolean) : ParsedIntent()
         data class VolumePercent(val percent: Int) : ParsedIntent()
@@ -47,7 +46,10 @@ object LocalCommandRouter {
     private val OPEN_APP_PREFIX = Regex("^(?:open|launch|start|kholo|khol)\\s+(.+)$", RegexOption.IGNORE_CASE)
     private val OPEN_APP_SUFFIX = Regex("^(.+?)\\s+(?:kholo|khol|open karo|chalao)$", RegexOption.IGNORE_CASE)
     private val CLOSE_APP_REGEX = Regex("^(?:close|exit|minimize|band karo|band kar)\\s+(.+)$", RegexOption.IGNORE_CASE)
-    private val PLAY_SONG_REGEX = Regex("^(?:play|bajao|chala do)\\s+(.+?)(?:\\s+(?:on|in|pe)\\s+(?:echo|echo music|music))?$", RegexOption.IGNORE_CASE)
+    private val PLAY_SONG_REGEX = Regex(
+        "^(?:play|bajao|chala do)\\s+(.+?)(?:\\s+(?:on|in|pe)\\s+(?:echo music|echo|music|yt music|youtube music|revanced))?$",
+        RegexOption.IGNORE_CASE,
+    )
     private val VOLUME_PCT_REGEX = Regex("volume\\s+(?:to\\s+)?(\\d{1,3})\\s*%?", RegexOption.IGNORE_CASE)
     private val TIMER_REGEX = Regex("timer\\s+(?:for\\s+)?(\\d+)\\s*(sec|second|seconds|min|minute|minutes|hr|hour|hours)", RegexOption.IGNORE_CASE)
     private val ALARM_REGEX = Regex("alarm\\s+(?:for\\s+|at\\s+)?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?", RegexOption.IGNORE_CASE)
@@ -55,8 +57,7 @@ object LocalCommandRouter {
     private val PURE_MATH_REGEX = Regex("^[0-9.\\s()+\\-*/x×÷^]+$")
     private val GOOGLE_SEARCH_REGEX = Regex("^(?:google|search google for|search web for|google pe search karo)\\s+(.+)$", RegexOption.IGNORE_CASE)
 
-    // Fast in-memory app cache for zero-lag app opening (<2ms lookup)
-    private val cachedAppList = ConcurrentHashMap<String, String>()
+    @Volatile private var cachedApps: List<AppInfo> = emptyList()
     @Volatile private var cacheUpdatedMs: Long = 0L
 
     fun parse(text: String): ParsedIntent? {
@@ -149,37 +150,36 @@ object LocalCommandRouter {
         return null
     }
 
-    suspend fun loadInstalledAppsFast(context: Context): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+    suspend fun loadInstalledAppsFast(context: Context): List<AppInfo> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        if (cachedAppList.isNotEmpty() && now - cacheUpdatedMs < 120_000L) {
-            return@withContext cachedAppList.entries.map { it.key to it.value }
+        if (cachedApps.isNotEmpty() && now - cacheUpdatedMs < 120_000L) {
+            return@withContext cachedApps
         }
         val pm = context.packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = runCatching { pm.queryIntentActivities(mainIntent, 0) }.getOrDefault(emptyList())
         val list = resolved.mapNotNull { ri ->
             val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
-            val label = ri.loadLabel(pm)?.toString()?.trim().orEmpty()
-            if (label.isBlank()) null else label to pkg
+            val label = ri.loadLabel(pm).toString().trim()
+            if (label.isBlank()) null else AppInfo(packageName = pkg, label = label)
         }
-        cachedAppList.clear()
-        list.forEach { (label, pkg) -> cachedAppList[label] = pkg }
+        cachedApps = list
         cacheUpdatedMs = now
         list
     }
 
-    internal fun resolveSingleAppPackage(query: String, apps: List<Pair<String, String>>): String? {
+    internal fun resolveSingleAppPackage(query: String, apps: List<AppInfo>): String? {
         val q = query.trim().lowercase(Locale.ROOT)
         if (q.isBlank()) return null
         if (q in setOf("echo", "echo music", "music", "music player")) {
             for (pkg in AppMasteryEngine.ECHO_MUSIC_PACKAGES) {
-                if (apps.any { it.second == pkg }) return pkg
+                if (apps.any { it.packageName == pkg }) return pkg
             }
         }
-        return apps.firstOrNull { it.first.equals(q, ignoreCase = true) }?.second
-            ?: apps.firstOrNull { it.first.lowercase(Locale.ROOT).startsWith(q) }?.second
-            ?: apps.firstOrNull { it.first.lowercase(Locale.ROOT).contains(q) }?.second
-            ?: apps.firstOrNull { it.second.lowercase(Locale.ROOT).contains(q) }?.second
+        return apps.firstOrNull { it.label.equals(q, ignoreCase = true) }?.packageName
+            ?: apps.firstOrNull { it.label.lowercase(Locale.ROOT).startsWith(q) }?.packageName
+            ?: apps.firstOrNull { it.label.lowercase(Locale.ROOT).contains(q) }?.packageName
+            ?: apps.firstOrNull { it.packageName.lowercase(Locale.ROOT).contains(q) }?.packageName
     }
 
     fun launchFastZeroAnim(context: Context, packageName: String): Boolean {
@@ -200,7 +200,7 @@ object LocalCommandRouter {
         val start = System.currentTimeMillis()
         val intent = parse(text) ?: return@withContext null
 
-        val result = when (intent) {
+        when (intent) {
             is ParsedIntent.PlaySongRevanced -> {
                 val ok = DirectActionEngine.triggerDirectEchoMusicPlayIntent(context, "", intent.query)
                 val msg = if (ok) {
@@ -216,7 +216,7 @@ object LocalCommandRouter {
                 if (pkg != null && launchFastZeroAnim(context, pkg)) {
                     ExecutionResult("open_app", "Opened ${intent.appQuery} instantly.", System.currentTimeMillis() - start, stayInApp = false)
                 } else {
-                    return@withContext null
+                    null
                 }
             }
             is ParsedIntent.CloseApp -> {
@@ -224,7 +224,7 @@ object LocalCommandRouter {
                     addCategory(Intent.CATEGORY_HOME)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 }
-                runCatching { context.startActivity(home) }
+                runCatching { context.startActivity(home) }.getOrNull()
                 ExecutionResult("close_app", "Minimized ${intent.appQuery} and returned to Home.", System.currentTimeMillis() - start, stayInApp = false)
             }
             is ParsedIntent.QuickGoogleSearch -> {
@@ -260,7 +260,7 @@ object LocalCommandRouter {
                     "normal" -> AudioManager.RINGER_MODE_NORMAL
                     else -> AudioManager.RINGER_MODE_SILENT
                 }
-                runCatching { am?.ringerMode = mode }
+                runCatching { am?.ringerMode = mode }.getOrNull()
                 ExecutionResult("ringer", "Ringer set to ${intent.mode}.", System.currentTimeMillis() - start, stayInApp = true)
             }
             is ParsedIntent.SetTimer -> {
@@ -270,7 +270,7 @@ object LocalCommandRouter {
                     putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                runCatching { context.startActivity(i) }
+                runCatching { context.startActivity(i) }.getOrNull()
                 ExecutionResult("timer", "Timer set for ${intent.seconds}s.", System.currentTimeMillis() - start, stayInApp = true)
             }
             is ParsedIntent.SetAlarm -> {
@@ -281,7 +281,7 @@ object LocalCommandRouter {
                     putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                runCatching { context.startActivity(i) }
+                runCatching { context.startActivity(i) }.getOrNull()
                 ExecutionResult("alarm", "Alarm set for %02d:%02d, Boss.".format(intent.hour, intent.minute), System.currentTimeMillis() - start, stayInApp = true)
             }
             is ParsedIntent.MathCalc -> {
@@ -299,6 +299,5 @@ object LocalCommandRouter {
                 ExecutionResult("clipboard", DirectActionEngine.clipboardAction(context, "read"), System.currentTimeMillis() - start, stayInApp = true)
             }
         }
-        result
     }
 }

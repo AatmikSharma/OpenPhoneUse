@@ -61,7 +61,7 @@ class WifiMeshV21Test {
     @Test
     fun authHeaderVerificationPassesAndRejectsExpiredTimestamps() {
         val body = """{"cmd":"ping"}"""
-        val hdr = WifiMeshEngine.computeAuthHeader(body, tsSec = 1_700_000_000L)
+        val hdr = WifiMeshEngine.computeAuthHeader(body, timestampSec = 1_700_000_000L)
         assertTrue(WifiMeshEngine.verifyAuthHeader(hdr, body, nowSec = 1_700_000_010L))
         assertFalse(WifiMeshEngine.verifyAuthHeader(hdr, body, nowSec = 1_700_000_500L))
     }
