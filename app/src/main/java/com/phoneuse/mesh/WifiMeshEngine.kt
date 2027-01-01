@@ -369,15 +369,34 @@ object WifiMeshEngine {
         port: Int,
         payload: JSONObject,
         rttMs: Long,
+    ): MeshDevice = applyPingFields(
+        ip = ip,
+        port = port,
+        remoteInstanceId = clean(payload.optString("instance_id", "")),
+        remoteName = clean(payload.optString("device_name", payload.optString("name", ""))).ifBlank { "HOPE Peer" },
+        remoteModel = clean(payload.optString("model", "")),
+        batteryPct = payload.optInt("battery_pct", -1),
+        charging = payload.optBoolean("charging", false),
+        ramUsedPct = payload.optInt("ram_used_pct", -1),
+        accessibilityOn = payload.optBoolean("accessibility_on", false),
+        foregroundApp = clean(payload.optString("foreground_app", "")),
+        rttMs = rttMs,
+    )
+
+    internal fun applyPingFields(
+        ip: String,
+        port: Int,
+        remoteInstanceId: String,
+        remoteName: String,
+        remoteModel: String,
+        batteryPct: Int,
+        charging: Boolean,
+        ramUsedPct: Int,
+        accessibilityOn: Boolean,
+        foregroundApp: String,
+        rttMs: Long,
     ): MeshDevice {
-        val remoteInstanceId = clean(payload.optString("instance_id", ""))
-        val remoteName = clean(payload.optString("device_name", payload.optString("name", ""))).ifBlank { "HOPE Peer" }
-        val remoteModel = clean(payload.optString("model", remoteName))
-        val batteryPct = payload.optInt("battery_pct", -1)
-        val charging = payload.optBoolean("charging", false)
-        val ramUsedPct = payload.optInt("ram_used_pct", -1)
-        val accessibilityOn = payload.optBoolean("accessibility_on", false)
-        val foregroundApp = clean(payload.optString("foreground_app", ""))
+        val safeModel = remoteModel.ifBlank { remoteName }
         val now = System.currentTimeMillis()
 
         synchronized(lock) {
@@ -393,7 +412,7 @@ object WifiMeshEngine {
             }
 
             val remoteCid = canonicalId(remoteName)
-            val modelCid = canonicalId(remoteModel)
+            val modelCid = canonicalId(safeModel)
             var idx = if (remoteInstanceId.isNotBlank()) {
                 current.indexOfFirst { it.instanceId == remoteInstanceId }
             } else -1
@@ -404,7 +423,7 @@ object WifiMeshEngine {
                     compatible && (
                         d.id == remoteCid || d.id == modelCid ||
                             d.name.equals(remoteName, ignoreCase = true) ||
-                            d.model.equals(remoteModel, ignoreCase = true)
+                            d.model.equals(safeModel, ignoreCase = true)
                         )
                 }
             }
@@ -413,8 +432,8 @@ object WifiMeshEngine {
                 val prev = current[idx]
                 prev.copy(
                     name = remoteName,
-                    model = remoteModel.ifBlank { prev.model },
-                    aliases = (prev.aliases + buildAliases(remoteName) + buildAliases(remoteModel)).distinct(),
+                    model = safeModel.ifBlank { prev.model },
+                    aliases = (prev.aliases + buildAliases(remoteName) + buildAliases(safeModel)).distinct(),
                     ip = ip,
                     port = port,
                     online = true,
@@ -433,8 +452,8 @@ object WifiMeshEngine {
                         "${remoteCid}_${remoteInstanceId.takeLast(6)}"
                     } else remoteCid,
                     name = remoteName,
-                    aliases = (buildAliases(remoteName) + buildAliases(remoteModel)).distinct(),
-                    model = remoteModel,
+                    aliases = (buildAliases(remoteName) + buildAliases(safeModel)).distinct(),
+                    model = safeModel,
                     ip = ip,
                     port = port,
                     online = true,

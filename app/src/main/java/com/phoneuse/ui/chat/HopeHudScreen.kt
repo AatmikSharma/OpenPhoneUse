@@ -402,7 +402,7 @@ fun HopeHudScreen(
         }
 
         if (showLiveDialog) {
-            LiveDialog(onDismiss = { showLiveDialog = false })
+            LiveDialog(close = { showLiveDialog = false })
         }
 
         HolographicBriefingOverlay(

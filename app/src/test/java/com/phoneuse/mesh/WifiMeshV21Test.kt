@@ -1,6 +1,5 @@
 package com.phoneuse.mesh
 
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,31 +17,35 @@ class WifiMeshV21Test {
 
     @Test
     fun peerBindingByInstanceIdPreventsCrossDeviceBleedAndClearsOfflineStats() {
-        val opPayload = JSONObject().apply {
-            put("instance_id", "inst-oneplus-12r")
-            put("device_name", "OnePlus 12R")
-            put("model", "OnePlus 12R")
-            put("battery_pct", 84)
-            put("charging", true)
-            put("ram_used_pct", 52)
-            put("accessibility_on", true)
-            put("foreground_app", "WhatsApp")
-        }
-        val op = WifiMeshEngine.applyPingResult("192.168.1.42", 47822, opPayload, 14L)
+        val op = WifiMeshEngine.applyPingFields(
+            ip = "192.168.1.42",
+            port = 47822,
+            remoteInstanceId = "inst-oneplus-12r",
+            remoteName = "OnePlus 12R",
+            remoteModel = "OnePlus 12R",
+            batteryPct = 84,
+            charging = true,
+            ramUsedPct = 52,
+            accessibilityOn = true,
+            foregroundApp = "WhatsApp",
+            rttMs = 14L,
+        )
         assertTrue(op.online)
         assertEquals(84, op.batteryPct)
 
-        val pocoPayload = JSONObject().apply {
-            put("instance_id", "inst-poco-c61")
-            put("device_name", "POCO C61")
-            put("model", "POCO C61")
-            put("battery_pct", 37)
-            put("charging", false)
-            put("ram_used_pct", 68)
-            put("accessibility_on", false)
-            put("foreground_app", "YouTube")
-        }
-        val poco = WifiMeshEngine.applyPingResult("192.168.1.42", 47822, pocoPayload, 19L)
+        val poco = WifiMeshEngine.applyPingFields(
+            ip = "192.168.1.42",
+            port = 47822,
+            remoteInstanceId = "inst-poco-c61",
+            remoteName = "POCO C61",
+            remoteModel = "POCO C61",
+            batteryPct = 37,
+            charging = false,
+            ramUsedPct = 68,
+            accessibilityOn = false,
+            foregroundApp = "YouTube",
+            rttMs = 19L,
+        )
         assertTrue(poco.online)
         assertEquals(37, poco.batteryPct)
 
