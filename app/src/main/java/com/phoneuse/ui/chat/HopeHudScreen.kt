@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.agent.ConnectorPowerRouter
 import com.phoneuse.agent.DirectActionEngine
 import com.phoneuse.agent.HopeMemoryStore
+import com.phoneuse.agent.HopeTurboEngine
 import com.phoneuse.agent.VisualBriefingEngine
 import com.phoneuse.agent.WebAppManualEngine
 import com.phoneuse.live.HopeLiveBridge
@@ -92,6 +93,7 @@ fun HopeHudScreen(
     val scope = rememberCoroutineScope()
     val tilt by rememberDeviceTilt()
     val graphics by GraphicsSettings.state.collectAsState()
+    val turboOn by HopeTurboEngine.enabled.collectAsState()
     val meshDevices by WifiMeshEngine.devices.collectAsState()
     val activeBriefing by VisualBriefingEngine.activeBriefing.collectAsState()
     val liveRunning by HopeLiveBridge.running.collectAsState()
@@ -391,9 +393,9 @@ fun HopeHudScreen(
                         ) {
                             DockToolChip(
                                 icon = PuIcons.Bolt,
-                                label = if (graphics.lowPowerMode) "ECO On" else "ECO Mode",
-                                active = graphics.lowPowerMode,
-                                onClick = { GraphicsSettings.setLowPowerMode(!graphics.lowPowerMode) },
+                                label = if (turboOn) "Turbo On" else "Turbo Off",
+                                active = turboOn,
+                                onClick = { HopeTurboEngine.setEnabled(!turboOn) },
                                 modifier = Modifier.weight(1f),
                             )
                             DockToolChip(

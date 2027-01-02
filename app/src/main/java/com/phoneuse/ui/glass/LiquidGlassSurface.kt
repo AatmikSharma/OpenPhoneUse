@@ -31,19 +31,28 @@ import com.phoneuse.ui.theme.pu
  * SDK-guarded cross-window blur helper for floating overlays (OverlayManager & SkydiveBubble).
  */
 object WindowGlassHelper {
+    /**
+     * HOPE v23 No-Blur Guarantee:
+     * On Android 12+ / Xiaomi HyperOS, FLAG_BLUR_BEHIND blurs the entire background behind
+     * floating overlay windows (making apps blurry whenever HOPE is Live).
+     * We preserve this exact signature for OverlayManager & SkydiveBubble compatibility,
+     * while explicitly clearing FLAG_BLUR_BEHIND, FLAG_DIM_BEHIND, blurBehindRadius, and dimAmount.
+     */
     fun applyCrossWindowBlur(
         windowManager: WindowManager,
         layoutParams: WindowManager.LayoutParams,
-        blurRadiusPx: Int = 28,
+        blurRadiusPx: Int = 0,
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                if (windowManager.isCrossWindowBlurEnabled && !GraphicsSettings.state.value.lowPowerMode) {
-                    layoutParams.flags = layoutParams.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                    layoutParams.blurBehindRadius = blurRadiusPx.coerceIn(0, 64)
-                }
-            }.getOrNull()
-        }
+        runCatching {
+            @Suppress("DEPRECATION")
+            layoutParams.flags = layoutParams.flags and
+                WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv() and
+                WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+            layoutParams.dimAmount = 0f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                layoutParams.blurBehindRadius = 0
+            }
+        }.getOrNull()
     }
 }
 

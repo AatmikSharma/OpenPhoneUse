@@ -54,6 +54,8 @@ class LiveService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        /*HOPE_V23_LIVE_TURBO*/ com.phoneuse.agent.HopeTurboEngine.applyRuntimeBoost()
+
         /*HOPE_V22_GUARD*/
         val _hopeAction = intent?.action
         if (_hopeAction != STOP && _hopeAction != HIDE_ORB && _hopeAction != SHOW_ORB) {

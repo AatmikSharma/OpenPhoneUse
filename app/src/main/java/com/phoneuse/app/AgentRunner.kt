@@ -385,6 +385,8 @@ class AgentRunner(
         suggested: Boolean,
         directChat: Boolean,
     ) {
+        /*HOPE_V23_TURBO_RUN*/ com.phoneuse.agent.HopeTurboEngine.applyRuntimeBoost()
+
         st.runJob = currentCoroutineContext()[Job]
         // Read once: getters in this very large method trip a D8 register bug (VerifyError on device).
         val msg = RunMessages()
@@ -1053,7 +1055,7 @@ class AgentRunner(
         const val TAG = "PhoneUse"
         const val PROGRESS_FIRST_MS = 2_500L
         const val PROGRESS_EVERY_MS = 1_000L
-        const val RESULT_LINGER_MS = 2000L
+        const val RESULT_LINGER_MS = 900L /*HOPE_V23_LINGER*/
         const val TITLE_CHARS = 30
         const val TIPS_PER_APP = 3
         val SERVICE_LOST: String get() = tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요")

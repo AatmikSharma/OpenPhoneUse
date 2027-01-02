@@ -619,11 +619,11 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private companion object {
         /** A run never holds the screen on longer than this, even if the overlay is never hidden. */
         const val TAG = "PhoneUse"
-        const val APPLY_DELAY_MS = 16L
+        const val APPLY_DELAY_MS = 12L /*HOPE_V23_APPLY*/
         /** The longest a gesture waits for the blocker to stop taking touches (a frame that never comes). */
         const val APPLIED_TIMEOUT_MS = 400L
         /** How long a touch mark stays on screen. */
-        const val TOUCH_MARK_MS = 700L
+        const val TOUCH_MARK_MS = 220L /*HOPE_V23_TOUCH*/
         const val DOCK_BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         val NonCancellableMain = Dispatchers.Main + kotlinx.coroutines.NonCancellable
     }

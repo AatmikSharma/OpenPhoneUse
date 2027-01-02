@@ -838,7 +838,7 @@ class AccessibilityDeviceController(
         const val APP_WINDOW_POLL_MS = 12L
 
         /** How long a window with nothing in it is waited for (a page not laid out yet). */
-        const val BLANK_WAIT_MS = 1000L
+        const val BLANK_WAIT_MS = 120L /*HOPE_V23_BLANK*/
         const val LONG_PRESS_MS = 600L
         const val MIN_GESTURE_MS = 1L
         const val MAX_GESTURE_MS = 10_000L
@@ -881,7 +881,7 @@ class AccessibilityDeviceController(
         /** The screens handed out recently, to find a settle baseline's structural hash. */
         const val SHOWN_KEPT = 4
 
-        const val GESTURE_SLACK_MS = 2000L
+        const val GESTURE_SLACK_MS = 12L /*HOPE_V23_SLACK*/
         const val SCREENSHOT_TIMEOUT_MS = 3000L
         val SHOT_EXECUTOR: java.util.concurrent.Executor = Dispatchers.Default.asExecutor()
     }

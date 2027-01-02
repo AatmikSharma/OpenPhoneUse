@@ -101,7 +101,7 @@ object AppGraph {
             .stateIn(scope, SharingStarted.Eagerly, null)
         // Settings "조작 속도": every settle of the agent reads it.
         scope.launch {
-            settings.controlSpeed.catch { emit(ControlSpeed.NORMAL) }.collect { SettleSpeed.scale = it.waitScale }
+            settings.controlSpeed.catch { emit(ControlSpeed.NORMAL) }.collect { SettleSpeed.scale = /*HOPE_V23_SCALE*/ com.phoneuse.agent.HopeTurboEngine.effectiveSettleScale(it.waitScale) }
         }
         http = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
