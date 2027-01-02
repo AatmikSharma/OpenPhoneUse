@@ -2,12 +2,6 @@ package com.phoneuse.ui.glass
 
 import android.os.Build
 import android.view.WindowManager
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,8 +11,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -130,7 +122,7 @@ fun Modifier.liquidGlass(
 }
 
 /**
- * Restrained architectural corner ticks (subtle monochrome hairline, never loud).
+ * Clean pass-through preserved for v19/v21 caller compatibility (zero ugly corner lines).
  */
 fun Modifier.hudCorners(
     length: Dp = 10.dp,
@@ -138,67 +130,13 @@ fun Modifier.hudCorners(
     amber: Boolean = false,
     cornerLen: Dp = length,
     active: Boolean = true,
-): Modifier = composed {
-    val colors = pu
-    val bracketColor: Color = when {
-        amber -> Color(0xFFFBBF24).copy(alpha = if (active) 0.48f else 0.22f)
-        active -> if (colors.dark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.18f)
-        else -> if (colors.dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
-    }
-
-    this.drawWithContent {
-        drawContent()
-        val len = cornerLen.toPx()
-        val sw = strokeWidth.toPx()
-        val w = size.width
-        val h = size.height
-
-        drawLine(color = bracketColor, start = Offset(0f, 0f), end = Offset(len, 0f), strokeWidth = sw)
-        drawLine(color = bracketColor, start = Offset(0f, 0f), end = Offset(0f, len), strokeWidth = sw)
-        drawLine(color = bracketColor, start = Offset(w - len, 0f), end = Offset(w, 0f), strokeWidth = sw)
-        drawLine(color = bracketColor, start = Offset(w, 0f), end = Offset(w, len), strokeWidth = sw)
-        drawLine(color = bracketColor, start = Offset(0f, h - len), end = Offset(0f, h), strokeWidth = sw)
-        drawLine(color = bracketColor, start = Offset(0f, h), end = Offset(len, h), strokeWidth = sw)
-        drawLine(color = bracketColor, start = Offset(w - len, h), end = Offset(w, h), strokeWidth = sw)
-        drawLine(color = bracketColor, start = Offset(w, h - len), end = Offset(w, h), strokeWidth = sw)
-    }
-}
+): Modifier = this
 
 /**
- * Whisper-subtle light sheen sweep (honors ECO & STILL modes).
+ * Clean pass-through preserved for v19/v21 caller compatibility (zero distracting diagonal sweep lines).
  */
 fun Modifier.sciFiSweep(
     amber: Boolean = false,
     durationMs: Int = 4800,
     enabled: Boolean = true,
-): Modifier = composed {
-    val graphics by GraphicsSettings.state.collectAsState()
-    if (!enabled || graphics.reducedMotion || graphics.lowPowerMode) return@composed this
-
-    val transition = rememberInfiniteTransition(label = "sheen_sweep")
-    val progress by transition.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = durationMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "sheen_x",
-    )
-
-    val sweepColor: Color = when {
-        amber -> Color(0xFFFBBF24).copy(alpha = 0.08f)
-        pu.dark -> Color.White.copy(alpha = 0.04f)
-        else -> Color.Black.copy(alpha = 0.03f)
-    }
-    this.drawWithContent {
-        drawContent()
-        val x = size.width * progress
-        drawLine(
-            color = sweepColor,
-            start = Offset(x, 0f),
-            end = Offset(x - size.height * 0.22f, size.height),
-            strokeWidth = 1.8f,
-        )
-    }
-}
+): Modifier = this

@@ -54,6 +54,8 @@ class LiveService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        /*HOPE_V24_LIVE_RUNTIME*/ com.phoneuse.agent.HopePersonalityEngine.activateRuntimeMode()
+
         /*HOPE_V23_LIVE_TURBO*/ com.phoneuse.agent.HopeTurboEngine.applyRuntimeBoost()
 
         /*HOPE_V22_GUARD*/

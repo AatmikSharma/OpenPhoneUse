@@ -36,24 +36,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phoneuse.agent.HopePersonalityEngine
 import com.phoneuse.live.HopeLiveBridge
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuMono
 import com.phoneuse.ui.theme.PuSans
+import kotlinx.coroutines.delay
 
 /**
- * HOPE v22 Fullscreen In-App Live Mode Stage (Video 1 OLED Pitch-Black Aesthetic).
- * - Requests RECORD_AUDIO safely before ever touching LiveService (fixes SecurityException crash).
- * - Launches LiveService with inAppOnly = true so it NEVER kicks you to the Home screen.
- * - Drives the cool-blue holographic orb from real HopeLiveBridge telemetry.
- * - Offers explicit opt-in "Float" button to open LiveDialog / overlay when desired.
+ * HOPE v24 Fullscreen Pure-Black In-App Live Mode Stage + Embedded Live Search Deck.
+ * - Recreated 3D volumetric holographic neural sphere matching the reference video.
+ * - Built-in "Search Deck" live toggle (exclusively active in Live Mode).
+ * - Displays HOPE's live reactive emotion state & exact live clock.
+ * - 1-tap "Read Screen" quick command + zero-blur, zero-kick in-app operation.
  */
 @Composable
 fun HopeLiveHumanoidStage(
@@ -62,6 +63,8 @@ fun HopeLiveHumanoidStage(
     onStartLiveSession: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    initialShowSearchDeck: Boolean = false,
+    onReadScreenCommand: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val liveRunning by HopeLiveBridge.running.collectAsState()
@@ -70,8 +73,11 @@ fun HopeLiveHumanoidStage(
     val speaking by HopeLiveBridge.speaking.collectAsState()
     val micMuted by HopeLiveBridge.micMuted.collectAsState()
     val lastError by HopeLiveBridge.lastError.collectAsState()
+    val mood by HopePersonalityEngine.mood.collectAsState()
 
     var hasMicPerm by remember { mutableStateOf(HopeLiveBridge.hasRecordAudioPermission(context)) }
+    var showSearchDeck by remember { mutableStateOf(initialShowSearchDeck) }
+    var clockText by remember { mutableStateOf(HopePersonalityEngine.formatCompactClock()) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -86,16 +92,53 @@ fun HopeLiveHumanoidStage(
     }
 
     LaunchedEffect(Unit) {
+        HopePersonalityEngine.activateRuntimeMode()
         hasMicPerm = HopeLiveBridge.hasRecordAudioPermission(context)
         if (hasMicPerm && !liveRunning) {
             HopeLiveBridge.startLiveSafely(context = context, inAppOnly = true)
         }
+        while (true) {
+            clockText = HopePersonalityEngine.formatCompactClock()
+            delay(15_000L)
+        }
+    }
+
+    val accent = Color(mood.accentHex)
+
+    if (showSearchDeck) {
+        HopeSearchDeckOverlay(
+            liveActive = liveRunning || hasMicPerm,
+            onActivateLive = {
+                if (!hasMicPerm) {
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    HopeLiveBridge.startLiveSafely(context = context, inAppOnly = true)
+                }
+            },
+            onSwitchToOrb = { showSearchDeck = false },
+            onReadScreenNow = {
+                showSearchDeck = false
+                if (onReadScreenCommand != null) {
+                    onReadScreenCommand()
+                } else {
+                    HopeLiveBridge.setInAppOnly(false)
+                    onStartLiveSession()
+                }
+            },
+            onClose = {
+                HopeSearchDeckEngine.stopNarration()
+                HopeLiveBridge.stopLiveSafely(context)
+                onDismiss()
+            },
+            modifier = modifier,
+        )
+        return
     }
 
     val effectiveLevel = if (liveRunning) {
-        maxOf(bridgeLevel, if (speaking) 0.45f else 0.12f)
+        maxOf(bridgeLevel, if (speaking) 0.52f else 0.16f)
     } else {
-        audioLevel.coerceIn(0f, 0.2f)
+        audioLevel.coerceIn(0f, 0.22f)
     }
 
     val displayStatus = when {
@@ -110,13 +153,9 @@ fun HopeLiveHumanoidStage(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF000000), Color(0xFF020712), Color(0xFF000000)),
-                ),
-            ),
+            .background(Color(0xFF000000)),
     ) {
-        // Minimal OLED Top Bar
+        // Minimal OLED Top Bar with Orb | Search Deck switcher + Emotion & Clock
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -124,54 +163,97 @@ fun HopeLiveHumanoidStage(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 22.dp, vertical = 16.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 13.dp, vertical = 7.dp),
             ) {
-                Box(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (liveRunning) HopeIceAccent else Color(0xFF64748B)),
-                )
-                Text(
-                    text = if (liveRunning) "HOPE LIVE · IN-APP" else "HOPE LIVE · STANDBY",
-                    fontFamily = PuMono,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color(0xFFE2E8F0),
-                )
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .border(0.6.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (liveRunning) accent else Color(0xFF64748B)),
+                    )
+                    Text(
+                        text = if (liveRunning) "LIVE · ${mood.badgeText}" else "LIVE · STANDBY",
+                        fontFamily = PuMono,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFFE2E8F0),
+                    )
+                }
+
+                // Live-Only Search Deck Toggle Pill
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(accent.copy(alpha = 0.14f))
+                        .border(0.7.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                        .clickable { showSearchDeck = true }
+                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                ) {
+                    Icon(
+                        imageVector = PuIcons.Search,
+                        contentDescription = "Search Deck",
+                        tint = accent,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = "Search Deck",
+                        fontFamily = PuSans,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                }
             }
 
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.07f))
-                    .border(0.6.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                    .clickable {
-                        HopeLiveBridge.stopLiveSafely(context)
-                        onDismiss()
-                    },
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = PuIcons.Close,
-                    contentDescription = "Close Live",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp),
+                Text(
+                    text = clockText,
+                    fontFamily = PuMono,
+                    fontSize = 10.sp,
+                    color = Color(0xFF94A3B8),
                 )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.07f))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .clickable {
+                            HopeSearchDeckEngine.stopNarration()
+                            HopeLiveBridge.stopLiveSafely(context)
+                            onDismiss()
+                        },
+                ) {
+                    Icon(
+                        imageVector = PuIcons.Close,
+                        contentDescription = "Close Live",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
 
-        // Centerpiece Cool-Blue Holographic Orb (Video 1)
+        // Centerpiece Recreated 3D Volumetric Holographic Neural Sphere
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -182,8 +264,9 @@ fun HopeLiveHumanoidStage(
             HopeVoiceOrb(
                 audioLevel = effectiveLevel,
                 active = liveRunning,
-                size = 248.dp,
+                size = 256.dp,
                 oledMode = true,
+                moodAccent = accent,
                 modifier = Modifier.clickable {
                     if (!hasMicPerm) {
                         micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -195,7 +278,7 @@ fun HopeLiveHumanoidStage(
                 },
             )
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(24.dp))
 
             Text(
                 text = displayStatus,
@@ -209,7 +292,7 @@ fun HopeLiveHumanoidStage(
             Spacer(Modifier.height(6.dp))
 
             Text(
-                text = if (liveRunning) "Speak naturally — staying inside HOPE" else "Full-duplex voice with Gemini Live",
+                text = if (liveRunning) "Zero nakhre · Zero blur · Tap Search Deck for live visual panels" else "Full-duplex voice with Gemini Live",
                 fontFamily = PuSans,
                 fontSize = 12.sp,
                 color = Color(0xFF94A3B8),
@@ -235,14 +318,14 @@ fun HopeLiveHumanoidStage(
         // Minimal Bottom OLED Glass Control Pill
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = 26.dp, start = 20.dp, end = 20.dp)
-                .widthIn(max = 460.dp)
+                .widthIn(max = 520.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xFF0C1018).copy(alpha = 0.86f))
+                .background(Color(0xFF0A0D14).copy(alpha = 0.90f))
                 .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
@@ -269,18 +352,18 @@ fun HopeLiveHumanoidStage(
                 )
             }
 
-            // Primary Start / Pause Live Action
+            // Primary Start / End Live Action
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(
                         if (liveRunning) Color(0xFFEF4444).copy(alpha = 0.22f)
-                        else HopeIceAccent.copy(alpha = 0.22f),
+                        else accent.copy(alpha = 0.22f),
                     )
                     .border(
                         width = 0.8.dp,
-                        color = if (liveRunning) Color(0xFFF87171).copy(alpha = 0.5f) else HopeIceAccent.copy(alpha = 0.6f),
+                        color = if (liveRunning) Color(0xFFF87171).copy(alpha = 0.5f) else accent.copy(alpha = 0.6f),
                         shape = RoundedCornerShape(999.dp),
                     )
                     .clickable {
@@ -292,7 +375,7 @@ fun HopeLiveHumanoidStage(
                             HopeLiveBridge.startLiveSafely(context = context, inAppOnly = true)
                         }
                     }
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
             ) {
                 Text(
                     text = if (liveRunning) "End Live" else "Start Live",
@@ -303,7 +386,24 @@ fun HopeLiveHumanoidStage(
                 )
             }
 
-            // Opt-in Float / Live Setup Dialog
+            // Open Search Deck directly
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f))
+                    .clickable { showSearchDeck = true },
+            ) {
+                Icon(
+                    imageVector = PuIcons.Search,
+                    contentDescription = "Open Search Deck",
+                    tint = accent,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            // Opt-in Float / Live Overlay Control
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier

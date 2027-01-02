@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.agent.ConnectorPowerRouter
 import com.phoneuse.agent.DirectActionEngine
 import com.phoneuse.agent.HopeMemoryStore
+import com.phoneuse.agent.HopePersonalityEngine
 import com.phoneuse.agent.HopeTurboEngine
 import com.phoneuse.agent.VisualBriefingEngine
 import com.phoneuse.agent.WebAppManualEngine
@@ -62,21 +64,23 @@ import com.phoneuse.ui.glass.HopeIceAccent
 import com.phoneuse.ui.glass.HopeJarvisCameraHud
 import com.phoneuse.ui.glass.HopeLiveHumanoidStage
 import com.phoneuse.ui.glass.HopeLivingBackground
+import com.phoneuse.ui.glass.HopeSearchDeckOverlay
 import com.phoneuse.ui.glass.HopeVoiceOrb
 import com.phoneuse.ui.glass.QuietUtilityCard
 import com.phoneuse.ui.glass.SegmentedGlassNav
 import com.phoneuse.ui.glass.liquidGlass
 import com.phoneuse.ui.glass.rememberDeviceTilt
 import com.phoneuse.ui.theme.PuIcons
-import com.phoneuse.ui.theme.PuMono
 import com.phoneuse.ui.theme.PuSans
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
 /**
- * HOPE v22 VisionOS Monochrome Command Center (Xiaomi Pad 6 Landscape & Portrait).
- * - 70% negative space, zero rainbow overload, zero dashboard soup.
+ * HOPE v24 VisionOS Monochrome Command Center (Xiaomi Pad 6 Landscape & Portrait).
+ * - Recreated 3D volumetric holographic neural sphere orb.
+ * - Dedicated Live-Mode-Only "Search Deck" menu tab.
+ * - Reactive emotion status, Turbo Speed, Read Screen shortcut, and clean 70% negative space.
  * - Exact v19 parameter signature matching MainActivity.kt.
  */
 @Composable
@@ -94,6 +98,7 @@ fun HopeHudScreen(
     val tilt by rememberDeviceTilt()
     val graphics by GraphicsSettings.state.collectAsState()
     val turboOn by HopeTurboEngine.enabled.collectAsState()
+    val mood by HopePersonalityEngine.mood.collectAsState()
     val meshDevices by WifiMeshEngine.devices.collectAsState()
     val activeBriefing by VisualBriefingEngine.activeBriefing.collectAsState()
     val liveRunning by HopeLiveBridge.running.collectAsState()
@@ -105,9 +110,15 @@ fun HopeHudScreen(
     var showMeshDialog by remember { mutableStateOf(false) }
     var showJarvisCameraHud by remember { mutableStateOf(false) }
     var showInAppLiveStage by remember { mutableStateOf(false) }
+    var openLiveDirectlyInDeck by remember { mutableStateOf(false) }
+    var showSearchDeckGate by remember { mutableStateOf(false) }
     var showLiveDialog by remember { mutableStateOf(false) }
     var isSearching by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf("HOPE · Ready") }
+
+    LaunchedEffect(Unit) {
+        HopePersonalityEngine.activateRuntimeMode()
+    }
 
     val onlinePeersCount = remember(meshDevices) {
         meshDevices.count { it.online && !WifiMeshEngine.isSelfDevice(it) }
@@ -123,6 +134,8 @@ fun HopeHudScreen(
         }
     }
 
+    val moodAccent = Color(mood.accentHex)
+
     Box(modifier = modifier.fillMaxSize()) {
         HopeLivingBackground(tilt = tilt, accentGlow = liveRunning || isSearching)
 
@@ -135,7 +148,7 @@ fun HopeHudScreen(
                 .padding(horizontal = 24.dp, vertical = 16.dp),
         ) {
             val isWideTablet = maxWidth >= 680.dp
-            val orbSize = if (isWideTablet) 196.dp else 172.dp
+            val orbSize = if (isWideTablet) 204.dp else 178.dp
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -149,22 +162,31 @@ fun HopeHudScreen(
                 ) {
                     DynamicDotStatusPill(
                         label = when {
-                            liveRunning -> "HOPE · Live"
+                            liveRunning -> "HOPE · Live · ${mood.label}"
                             isSearching -> "Searching…"
-                            else -> statusBanner
+                            else -> "$statusBanner · ${mood.label}"
                         },
                         searching = isSearching,
                         liveActive = liveRunning,
+                        accentOverride = moodAccent,
                     )
 
                     if (isWideTablet) {
                         SegmentedGlassNav(
-                            items = listOf("Home", "Chat", "Vision"),
+                            items = listOf("Home", "Chat", "Search Deck", "Vision"),
                             selectedIndex = 0,
                             onSelect = { idx ->
                                 when (idx) {
                                     1 -> onOpenChat()
-                                    2 -> showJarvisCameraHud = true
+                                    2 -> {
+                                        if (liveRunning) {
+                                            openLiveDirectlyInDeck = true
+                                            showInAppLiveStage = true
+                                        } else {
+                                            showSearchDeckGate = true
+                                        }
+                                    }
+                                    3 -> showJarvisCameraHud = true
                                 }
                             },
                         )
@@ -175,6 +197,27 @@ fun HopeHudScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (!isWideTablet) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .liquidGlass(cornerRadius = 999.dp)
+                                    .clickable {
+                                        if (liveRunning) {
+                                            openLiveDirectlyInDeck = true
+                                            showInAppLiveStage = true
+                                        } else {
+                                            showSearchDeckGate = true
+                                        }
+                                    },
+                            ) {
+                                Icon(
+                                    imageVector = PuIcons.Search,
+                                    contentDescription = "Search Deck",
+                                    tint = moodAccent,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -251,7 +294,7 @@ fun HopeHudScreen(
                     }
                 }
 
-                // 2. Hero Center Stage — 70% Open Negative Space
+                // 2. Hero Center Stage — 70% Open Negative Space + Recreated 3D Neural Orb
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -261,11 +304,13 @@ fun HopeHudScreen(
                         .clickable(enabled = dockMenuOpen) { dockMenuOpen = false },
                 ) {
                     HopeVoiceOrb(
-                        audioLevel = if (liveRunning) maxOf(liveLevel, 0.25f) else 0.08f,
+                        audioLevel = if (liveRunning) maxOf(liveLevel, 0.28f) else 0.10f,
                         active = liveRunning,
                         size = orbSize,
+                        moodAccent = moodAccent,
                         modifier = Modifier.clickable {
                             dockMenuOpen = false
+                            openLiveDirectlyInDeck = false
                             showInAppLiveStage = true
                         },
                     )
@@ -284,7 +329,7 @@ fun HopeHudScreen(
                     Spacer(Modifier.height(6.dp))
 
                     Text(
-                        text = if (liveRunning) "Tap the orb to return to fullscreen Live" else "Tap the orb for Live, or ask anything below",
+                        text = if (liveRunning) "Tap the orb for Live · Open Search Deck for live visual panels" else "Tap the orb for Live, or command anything below",
                         fontFamily = PuSans,
                         fontSize = 13.sp,
                         color = colors.textSub,
@@ -292,7 +337,7 @@ fun HopeHudScreen(
                     )
                 }
 
-                // 3. Quiet 2-Card Utility Strip (Echo Music + Wi-Fi Mesh only)
+                // 3. Quiet 2-Card Utility Strip (Echo Music + Wi-Fi Mesh)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
@@ -321,7 +366,7 @@ fun HopeHudScreen(
                     )
                 }
 
-                // 4. Elevated (+) Morphing Tools Popover (cleanly tucked away until tapped)
+                // 4. Elevated (+) Morphing Tools Popover
                 AnimatedVisibility(
                     visible = dockMenuOpen,
                     enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
@@ -341,6 +386,31 @@ fun HopeHudScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             DockToolChip(
+                                icon = PuIcons.Search,
+                                label = "Search Deck",
+                                active = liveRunning,
+                                onClick = {
+                                    dockMenuOpen = false
+                                    if (liveRunning) {
+                                        openLiveDirectlyInDeck = true
+                                        showInAppLiveStage = true
+                                    } else {
+                                        showSearchDeckGate = true
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            DockToolChip(
+                                icon = PuIcons.Screen,
+                                label = "Read Screen",
+                                active = false,
+                                onClick = {
+                                    dockMenuOpen = false
+                                    onSendToChat("Read everything clearly on my screen right now and give me a quick summary.")
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            DockToolChip(
                                 icon = PuIcons.Camera,
                                 label = "Vision HUD",
                                 active = false,
@@ -348,6 +418,19 @@ fun HopeHudScreen(
                                     dockMenuOpen = false
                                     showJarvisCameraHud = true
                                 },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            DockToolChip(
+                                icon = PuIcons.Bolt,
+                                label = if (turboOn) "Turbo On" else "Turbo Off",
+                                active = turboOn,
+                                onClick = { HopeTurboEngine.setEnabled(!turboOn) },
                                 modifier = Modifier.weight(1f),
                             )
                             DockToolChip(
@@ -358,9 +441,9 @@ fun HopeHudScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             DockToolChip(
-                                icon = PuIcons.Search,
-                                label = "Manuals",
-                                active = false,
+                                icon = PuIcons.Sun,
+                                label = if (graphics.reducedMotion) "Still On" else "Manuals",
+                                active = graphics.reducedMotion,
                                 onClick = {
                                     dockMenuOpen = false
                                     scope.launch {
@@ -381,37 +464,6 @@ fun HopeHudScreen(
                                             )
                                         }
                                     }
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-
-                        // Quiet ECO / STILL display switches inside the popover
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            DockToolChip(
-                                icon = PuIcons.Bolt,
-                                label = if (turboOn) "Turbo On" else "Turbo Off",
-                                active = turboOn,
-                                onClick = { HopeTurboEngine.setEnabled(!turboOn) },
-                                modifier = Modifier.weight(1f),
-                            )
-                            DockToolChip(
-                                icon = PuIcons.Sun,
-                                label = if (graphics.reducedMotion) "Still On" else "Reduced Motion",
-                                active = graphics.reducedMotion,
-                                onClick = { GraphicsSettings.setReducedMotion(!graphics.reducedMotion) },
-                                modifier = Modifier.weight(1f),
-                            )
-                            DockToolChip(
-                                icon = PuIcons.Chat,
-                                label = "Open Chat",
-                                active = false,
-                                onClick = {
-                                    dockMenuOpen = false
-                                    onOpenChat()
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -447,10 +499,12 @@ fun HopeHudScreen(
                     onQueryChange = { promptText = it },
                     onSend = { text ->
                         dockMenuOpen = false
+                        HopePersonalityEngine.reactToUserMessage(text)
                         onSendToChat(text)
                     },
                     onOpenLive = {
                         dockMenuOpen = false
+                        openLiveDirectlyInDeck = false
                         showInAppLiveStage = true
                     },
                     menuExpanded = dockMenuOpen,
@@ -474,15 +528,44 @@ fun HopeHudScreen(
             )
         }
 
+        if (showSearchDeckGate) {
+            HopeSearchDeckOverlay(
+                liveActive = liveRunning,
+                onActivateLive = {
+                    showSearchDeckGate = false
+                    openLiveDirectlyInDeck = true
+                    showInAppLiveStage = true
+                },
+                onSwitchToOrb = {
+                    showSearchDeckGate = false
+                    openLiveDirectlyInDeck = false
+                    showInAppLiveStage = true
+                },
+                onReadScreenNow = {
+                    showSearchDeckGate = false
+                    onSendToChat("Read everything clearly on my screen right now and summarize it fast.")
+                },
+                onClose = { showSearchDeckGate = false },
+            )
+        }
+
         if (showInAppLiveStage) {
             HopeLiveHumanoidStage(
                 audioLevel = liveLevel,
                 statusText = "HOPE Live",
+                initialShowSearchDeck = openLiveDirectlyInDeck,
                 onStartLiveSession = {
                     showInAppLiveStage = false
                     showLiveDialog = true
                 },
-                onDismiss = { showInAppLiveStage = false },
+                onReadScreenCommand = {
+                    showInAppLiveStage = false
+                    onSendToChat("Read everything clearly on my screen right now and tell me loudly and clearly.")
+                },
+                onDismiss = {
+                    showInAppLiveStage = false
+                    openLiveDirectlyInDeck = false
+                },
             )
         }
 

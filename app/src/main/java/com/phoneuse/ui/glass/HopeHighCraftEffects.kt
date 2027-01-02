@@ -47,16 +47,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -71,12 +66,38 @@ import com.phoneuse.ui.theme.pu
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 val HopeIceAccent: Color = Color(0xFF38BDF8)
 
+private data class SphereNode(val x: Float, val y: Float, val z: Float, val layer: Int)
+
+private val HOLOGRAM_SPHERE_NODES: List<SphereNode> = buildList {
+    val goldenAngle = PI * (3.0 - sqrt(5.0))
+    // Outer high-precision Fibonacci particle lattice (130 nodes)
+    val outerCount = 130
+    for (i in 0 until outerCount) {
+        val y = 1f - (i.toFloat() / (outerCount - 1).toFloat()) * 2f
+        val r = sqrt((1f - y * y).coerceAtLeast(0f))
+        val theta = (goldenAngle * i).toFloat()
+        add(SphereNode(cos(theta) * r, y, sin(theta) * r, layer = 1))
+    }
+    // Inner dense luminous core lattice (54 nodes at 0.56 radius)
+    val innerCount = 54
+    for (i in 0 until innerCount) {
+        val y = 1f - (i.toFloat() / (innerCount - 1).toFloat()) * 2f
+        val r = sqrt((1f - y * y).coerceAtLeast(0f)) * 0.58f
+        val theta = (goldenAngle * i * 1.37).toFloat()
+        add(SphereNode(cos(theta) * r, y * 0.58f, sin(theta) * r, layer = 0))
+    }
+}
+
 /**
- * 1. Unboxed Monochrome / Ice-Blue Breathing Voice Orb (120 FPS Canvas).
- * Matches Video 1 & Video 3 visual restraint: zero rainbow overload, zero card frame.
+ * 1. RECREATED 3D Volumetric Holographic Neural Sphere Orb (Matches reference video 00:00–00:02).
+ * Zero jagged polygon outlines, zero crude wire loops:
+ *  - True 3D perspective-projected Fibonacci neural particle sphere with z-depth luminescence
+ *  - Soft multi-layer volumetric cyan/cobalt atmospheric glow
+ *  - Emotion-aware subtle tinting ([moodAccent]) & smooth spring audio reactivity
  */
 @Composable
 fun HopeVoiceOrb(
@@ -85,159 +106,183 @@ fun HopeVoiceOrb(
     modifier: Modifier = Modifier,
     size: Dp = 188.dp,
     oledMode: Boolean = false,
+    moodAccent: Color = HopeIceAccent,
 ) {
     val colors = pu
     val graphics by GraphicsSettings.state.collectAsState()
     val frozen = graphics.lowPowerMode || graphics.reducedMotion
 
-    val phase = if (frozen) 0f else {
-        val tr = rememberInfiniteTransition(label = "hope_orb")
+    val spin = if (frozen) 0.4f else {
+        val tr = rememberInfiniteTransition(label = "neural_orb_spin")
         val p by tr.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = if (active) 4800 else 9200, easing = LinearEasing),
+                animation = tween(durationMillis = if (active) 11_000 else 18_000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
-            label = "orb_phase",
+            label = "spin_rad",
         )
         p
     }
 
-    val breathe = if (frozen) 0.5f else {
-        val tr = rememberInfiniteTransition(label = "hope_orb_breathe")
+    val pulse = if (frozen) 0.5f else {
+        val tr = rememberInfiniteTransition(label = "neural_orb_pulse")
         val b by tr.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3200, easing = LinearEasing),
+                animation = tween(durationMillis = 2800, easing = LinearEasing),
                 repeatMode = RepeatMode.Reverse,
             ),
-            label = "breathe",
+            label = "pulse_f",
         )
         b
     }
 
     val smoothLevel by animateFloatAsState(
         targetValue = audioLevel.coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
-        label = "orb_amp",
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "neural_orb_amp",
     )
 
-    val primaryColor = when {
-        oledMode || active -> HopeIceAccent
-        colors.dark -> Color(0xFFE2E8F0)
-        else -> Color(0xFF1E293B)
+    val coreColor = when {
+        oledMode || active -> moodAccent
+        colors.dark -> Color(0xFF7DD3FC)
+        else -> Color(0xFF0284C7)
     }
-    val secondaryColor = when {
-        oledMode || active -> Color(0xFF2B75A6)
-        colors.dark -> Color(0xFF94A3B8)
-        else -> Color(0xFF64748B)
+    val deepColor = when {
+        oledMode || active -> Color(0xFF0369A1)
+        colors.dark -> Color(0xFF1E3A5F)
+        else -> Color(0xFF334155)
     }
-    val coreHighlight = when {
-        oledMode || active -> Color(0xFFBAE6FD)
-        colors.dark -> Color.White
-        else -> Color(0xFF0F172A)
-    }
-
-    val ringPath = remember { Path() }
-    val innerPath = remember { Path() }
+    val specularWhite = if (oledMode || colors.dark) Color(0xFFE0F2FE) else Color(0xFF0F172A)
 
     Canvas(modifier = modifier.size(size)) {
         val cx = this.size.width / 2f
         val cy = this.size.height / 2f
-        val baseR = minOf(cx, cy) * (0.56f + breathe * 0.03f + smoothLevel * 0.08f)
+        val maxR = minOf(cx, cy)
+        val sphereR = maxR * (0.64f + pulse * 0.025f + smoothLevel * 0.09f)
 
-        // Outer optical aura
+        // 1. Deep volumetric atmospheric bloom
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    primaryColor.copy(alpha = if (oledMode || active) 0.24f else 0.11f),
-                    secondaryColor.copy(alpha = if (oledMode || active) 0.08f else 0.03f),
+                    coreColor.copy(alpha = if (oledMode || active) 0.34f else 0.20f),
+                    deepColor.copy(alpha = if (oledMode || active) 0.16f else 0.08f),
                     Color.Transparent,
                 ),
                 center = Offset(cx, cy),
-                radius = baseR * 1.75f,
+                radius = maxR * 1.05f,
             ),
-            radius = baseR * 1.75f,
+            radius = maxR * 1.05f,
             center = Offset(cx, cy),
         )
 
-        // Fine precision orbital halo
-        drawCircle(
-            color = secondaryColor.copy(alpha = if (oledMode || active) 0.24f else 0.14f),
-            radius = baseR * 1.24f,
-            center = Offset(cx, cy),
-            style = Stroke(width = 1.dp.toPx()),
-        )
-
-        // Primary fluid harmonic contour
-        ringPath.reset()
-        val steps = 72
-        val wobble = if (frozen) 0f else (2.5f + smoothLevel * 18f)
-        for (i in 0..steps) {
-            val a = (i.toFloat() / steps) * (2.0 * PI).toFloat()
-            val disp = (sin(a * 3f + phase) * 0.6f + cos(a * 5f - phase * 1.35f) * 0.4f) * wobble
-            val r = baseR + disp
-            val x = cx + cos(a) * r
-            val y = cy + sin(a) * r
-            if (i == 0) ringPath.moveTo(x, y) else ringPath.lineTo(x, y)
-        }
-        ringPath.close()
-
-        drawPath(
-            path = ringPath,
-            brush = Brush.sweepGradient(
-                colors = listOf(
-                    primaryColor.copy(alpha = 0.85f),
-                    coreHighlight.copy(alpha = 0.95f),
-                    secondaryColor.copy(alpha = 0.55f),
-                    primaryColor.copy(alpha = 0.85f),
-                ),
-                center = Offset(cx, cy),
-            ),
-            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round),
-        )
-
-        // Secondary counter-phase inner contour
-        innerPath.reset()
-        val innerR = baseR * 0.78f
-        val innerWobble = if (frozen) 0f else (1.8f + smoothLevel * 12f)
-        for (i in 0..steps) {
-            val a = (i.toFloat() / steps) * (2.0 * PI).toFloat()
-            val disp = (cos(a * 2f - phase * 1.2f) * 0.65f + sin(a * 4f + phase) * 0.35f) * innerWobble
-            val r = innerR + disp
-            val x = cx + cos(a) * r
-            val y = cy + sin(a) * r
-            if (i == 0) innerPath.moveTo(x, y) else innerPath.lineTo(x, y)
-        }
-        innerPath.close()
-
-        drawPath(
-            path = innerPath,
-            color = primaryColor.copy(alpha = if (oledMode || active) 0.42f else 0.24f),
-            style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round),
-        )
-
-        // Luminous inner core sphere
+        // 2. Luminous dense neural core
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    coreHighlight.copy(alpha = if (oledMode || active) 0.35f else 0.16f),
-                    primaryColor.copy(alpha = if (oledMode || active) 0.12f else 0.04f),
+                    specularWhite.copy(alpha = if (oledMode || active) 0.42f else 0.22f),
+                    coreColor.copy(alpha = if (oledMode || active) 0.24f else 0.10f),
                     Color.Transparent,
                 ),
                 center = Offset(cx, cy),
-                radius = innerR * 0.85f,
+                radius = sphereR * 0.62f,
             ),
-            radius = innerR * 0.85f,
+            radius = sphereR * 0.62f,
             center = Offset(cx, cy),
         )
+
+        // 3. 3D perspective-projected neural sphere particle lattice
+        val cosY = cos(spin)
+        val sinY = sin(spin)
+        val tiltX = 0.26f + sin(spin * 0.5f) * 0.10f
+        val cosX = cos(tiltX)
+        val sinX = sin(tiltX)
+        val camDist = 3.1f
+        val dotScaleBase = (maxR / 90f).coerceIn(0.45f, 1.55f)
+
+        // Keep light-weight projected front nodes for subtle neighbor filaments (no messy rings!)
+        val frontPts = ArrayList<Offset>(32)
+
+        for (i in HOLOGRAM_SPHERE_NODES.indices) {
+            val n = HOLOGRAM_SPHERE_NODES[i]
+            // Subtle breathing displacement per node based on audio level
+            val radialBoost = if (frozen) 1f else {
+                1f + smoothLevel * 0.14f * sin(spin * 2f + i * 0.35f)
+            }
+            val nx = n.x * radialBoost
+            val ny = n.y * radialBoost
+            val nz = n.z * radialBoost
+
+            // Rotate around Y then X
+            val rx = nx * cosY - nz * sinY
+            val rz1 = nx * sinY + nz * cosY
+            val ry = ny * cosX - rz1 * sinX
+            val rz = ny * sinX + rz1 * cosX
+
+            val perspective = camDist / (camDist - rz)
+            val px = cx + rx * sphereR * perspective
+            val py = cy + ry * sphereR * perspective
+
+            // Depth normalized [0..1] where 1 = closest to viewer
+            val depth = ((rz + 1.05f) / 2.1f).coerceIn(0f, 1f)
+            val dotAlpha = (0.14f + depth * 0.84f) * (if (n.layer == 0) 0.85f else 1f)
+            val dotRadius = (1.15f + depth * 2.15f) * dotScaleBase * (if (n.layer == 0) 0.82f else 1f)
+
+            val ptColor = when {
+                depth > 0.78f -> specularWhite.copy(alpha = dotAlpha.coerceIn(0f, 1f))
+                depth > 0.42f -> coreColor.copy(alpha = dotAlpha.coerceIn(0f, 1f))
+                else -> deepColor.copy(alpha = (dotAlpha * 0.75f).coerceIn(0f, 1f))
+            }
+
+            if (depth > 0.72f && n.layer == 1 && frontPts.size < 28) {
+                frontPts.add(Offset(px, py))
+            }
+
+            // Soft micro-glow for brightest front particles
+            if (depth > 0.82f && maxR > 36f) {
+                drawCircle(
+                    color = coreColor.copy(alpha = 0.22f),
+                    radius = dotRadius * 2.3f,
+                    center = Offset(px, py),
+                )
+            }
+            drawCircle(
+                color = ptColor,
+                radius = dotRadius,
+                center = Offset(px, py),
+            )
+        }
+
+        // 4. Delicate short synaptic micro-filaments ONLY between close front nodes (crisp, airy, never ugly)
+        if (maxR > 48f && frontPts.size >= 2) {
+            val maxLinkDistSq = (sphereR * 0.38f) * (sphereR * 0.38f)
+            val linkColor = coreColor.copy(alpha = 0.16f + smoothLevel * 0.14f)
+            val linkStroke = 0.85f * dotScaleBase
+            for (a in 0 until frontPts.size) {
+                val p1 = frontPts[a]
+                for (b in a + 1 until frontPts.size) {
+                    val p2 = frontPts[b]
+                    val dx = p1.x - p2.x
+                    val dy = p1.y - p2.y
+                    if (dx * dx + dy * dy < maxLinkDistSq) {
+                        drawLine(
+                            color = linkColor,
+                            start = p1,
+                            end = p2,
+                            strokeWidth = linkStroke,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
 /**
- * 2. Minimal Status Dot Pill (Video 3 aesthetic).
+ * 2. Minimal Status Dot Pill.
  */
 @Composable
 fun DynamicDotStatusPill(
@@ -245,6 +290,7 @@ fun DynamicDotStatusPill(
     searching: Boolean,
     modifier: Modifier = Modifier,
     liveActive: Boolean = false,
+    accentOverride: Color? = null,
 ) {
     val colors = pu
     val graphics by GraphicsSettings.state.collectAsState()
@@ -253,7 +299,7 @@ fun DynamicDotStatusPill(
     val pulse = if (frozen) 1f else {
         val tr = rememberInfiniteTransition(label = "status_dot")
         val a by tr.animateFloat(
-            initialValue = 0.38f,
+            initialValue = 0.42f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = if (searching || liveActive) 900 else 2200),
@@ -264,7 +310,7 @@ fun DynamicDotStatusPill(
         a
     }
 
-    val dotColor = when {
+    val dotColor = accentOverride ?: when {
         liveActive || searching -> HopeIceAccent
         colors.dark -> Color(0xFFE2E8F0)
         else -> Color(0xFF0F172A)
@@ -296,7 +342,7 @@ fun DynamicDotStatusPill(
 }
 
 /**
- * 3. VisionOS Segmented Glass Navigation Pill (Home | Chat | Vision).
+ * 3. VisionOS Segmented Glass Navigation Pill.
  */
 @Composable
 fun SegmentedGlassNav(
@@ -323,7 +369,7 @@ fun SegmentedGlassNav(
                     .clip(RoundedCornerShape(999.dp))
                     .background(if (selected) selectedBg else Color.Transparent)
                     .clickable { onSelect(index) }
-                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
             ) {
                 Text(
                     text = title,
@@ -339,7 +385,7 @@ fun SegmentedGlassNav(
 }
 
 /**
- * 4. Compact Frosted Utility Card (Max 2 on Home screen: Echo Music & Wi-Fi Mesh).
+ * 4. Compact Frosted Utility Card.
  */
 @Composable
 fun QuietUtilityCard(
@@ -401,8 +447,7 @@ fun QuietUtilityCard(
 }
 
 /**
- * 5. VisionOS Floating Glass Dock (Video 3 centerpiece control bar).
- * Centered max 640dp: (+) morphing popover, inline prompt bar, Send / Live pill.
+ * 5. VisionOS Floating Glass Dock.
  */
 @Composable
 fun FloatingGlassDock(
@@ -433,7 +478,6 @@ fun FloatingGlassDock(
             .liquidGlass(cornerRadius = 999.dp, elevated = true)
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
-        // (+) Morphing Actions Button
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -452,7 +496,6 @@ fun FloatingGlassDock(
             )
         }
 
-        // Clean inline prompt input
         Box(
             contentAlignment = Alignment.CenterStart,
             modifier = Modifier
@@ -482,7 +525,6 @@ fun FloatingGlassDock(
             )
         }
 
-        // Right primary action: Send (when typing) or Live pill (when idle)
         if (hasText) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -542,25 +584,16 @@ fun FloatingGlassDock(
 }
 
 // ============================================================================
-// Backwards-compatible v21 wrappers (refined monochrome, zero rainbow noise)
+// Clean backwards-compatible wrappers (zero ugly lines or rainbow artifacts)
 // ============================================================================
 
 fun Modifier.borderBeam(
     cornerRadius: Dp = 20.dp,
-    strokeWidth: Dp = 1.dp,
+    strokeWidth: Dp = 0.75.dp,
     enabled: Boolean = true,
 ): Modifier = composed {
-    if (!enabled) return@composed this
-    val colors = pu
-    val hairline = if (colors.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
-    this.drawWithContent {
-        drawContent()
-        drawRoundRect(
-            color = hairline,
-            cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
-            style = Stroke(width = strokeWidth.toPx()),
-        )
-    }
+    // Clean no-clutter pass-through (liquidGlass already renders crisp top-down specular edge)
+    this
 }
 
 @Composable
@@ -569,7 +602,7 @@ fun FluidPlasmaVoiceRing(
     modifier: Modifier = Modifier,
     size: Dp = 156.dp,
 ) {
-    HopeVoiceOrb(audioLevel = audioLevel, active = audioLevel > 0.15f, modifier = modifier, size = size)
+    HopeVoiceOrb(audioLevel = audioLevel, active = audioLevel > 0.12f, modifier = modifier, size = size)
 }
 
 @Composable

@@ -385,6 +385,9 @@ class AgentRunner(
         suggested: Boolean,
         directChat: Boolean,
     ) {
+        /*HOPE_V24_RUNTIME*/ com.phoneuse.agent.HopePersonalityEngine.activateRuntimeMode()
+        com.phoneuse.agent.HopePersonalityEngine.reactToUserMessage(text)
+        
         /*HOPE_V23_TURBO_RUN*/ com.phoneuse.agent.HopeTurboEngine.applyRuntimeBoost()
 
         st.runJob = currentCoroutineContext()[Job]
